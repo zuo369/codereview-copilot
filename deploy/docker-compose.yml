@@ -1,0 +1,89 @@
+# CodeReview Copilot — 单机 Compose 部署骨架（C3-2，预留）
+#
+# 现阶段无正式部署环境，本文件为预留骨架（架构说明书 1.x 范围约定与 3.x 部署选型）。
+# 启用步骤：
+#   1) 补充 Dockerfile：agent-service/Dockerfile（Python 3.11）、server/Dockerfile（JDK 17）
+#      随 C2-1 / B2 工程交付，当前尚未创建；
+#   2) 复制 docker-compose.env.example 为 deploy/.env 并填写真实密钥（.env 不入库）；
+#   3) cd deploy && docker compose up -d --build
+#   4) 访问 http://localhost:8080（Nginx 统一入口）
+
+name: codereview-copilot
+
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-codereview}
+      MYSQL_USER: ${DB_USER:-crc}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?请在 deploy/.env 中配置 DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?请在 deploy/.env 中配置 DB_ROOT_PASSWORD}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  agent:
+    build: ../agent-service
+    environment:
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?请在 deploy/.env 中配置 INTERNAL_TOKEN}
+      ERNIE_API_KEY: ${ERNIE_API_KEY:-}
+      ERNIE_SECRET_KEY: ${ERNIE_SECRET_KEY:-}
+      MODEL_DEFAULT: ${MODEL_DEFAULT:-ernie-4.0}
+    expose:
+      - "8000"
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  server:
+    build: ../server
+    environment:
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?请在 deploy/.env 中配置 INTERNAL_TOKEN}
+      AGENT_BASE_URL: http://agent:8000
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${DB_NAME:-codereview}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+      SPRING_DATASOURCE_USERNAME: ${DB_USER:-crc}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:?请在 deploy/.env 中配置 DB_PASSWORD}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: "6379"
+    expose:
+      - "8081"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.24-alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ../clients/web/dist:/usr/share/nginx/html:ro
+    depends_on:
+      - server
+    restart: unless-stopped
+
+volumes:
+  mysql-data:
+  redis-data:
