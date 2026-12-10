@@ -154,6 +154,41 @@ class InMemoryScanServiceTest {
     }
 
     @Test
+    void agentReplayQueuedStageIsIdempotent() throws Exception {
+        // Agent 侧事件流从 QUEUED 开始回放（与 server 本地初始事件重复）：应幂等忽略、不中断流程；
+        // 同阶段进度细化（CONTEXT_BUILD 20 → 30）应作为新事件记录
+        ScanGateway replayingGateway = new ScanGateway() {
+            @Override
+            public String submitScan(ScanCreateRequest request) {
+                return "agent-1";
+            }
+
+            @Override
+            public void subscribeEvents(String agentScanId, ScanEventListener listener) {
+                listener.onStage(new ScanStageEvent("QUEUED", 5, "任务已创建"));
+                listener.onStage(new ScanStageEvent("CONTEXT_BUILD", 20, "拉取仓库"));
+                listener.onStage(new ScanStageEvent("CONTEXT_BUILD", 30, "文件清单就绪"));
+                listener.onStage(new ScanStageEvent("ANALYZING", 50, "分批扫描"));
+                listener.onStage(new ScanStageEvent("REPORTING", 85, "汇总结果"));
+                listener.onDone(ScanReportAggregator.aggregate(List.of()));
+            }
+        };
+        InMemoryScanService replayService = new InMemoryScanService(replayingGateway);
+        ScanTaskView created = replayService.createScan(
+                new ScanCreateRequest("https://example.com/repo.git", null, null));
+
+        assertEquals(ScanStatus.DONE, replayService.getTask(created.scanId()).status());
+        assertNotNull(replayService.getTask(created.scanId()).report());
+
+        CollectingListener listener = new CollectingListener();
+        replayService.subscribe(created.scanId(), listener);
+        listener.awaitTerminal();
+        assertEquals(List.of("QUEUED", "CONTEXT_BUILD", "CONTEXT_BUILD", "ANALYZING", "REPORTING"),
+                listener.stages);
+        assertEquals(List.of(5, 20, 30, 50, 85), listener.progresses);
+    }
+
+    @Test
     void unknownTaskThrowsNotFound() {
         assertThrows(ScanNotFoundException.class, () -> service.getTask("no-such-scan"));
         assertThrows(ScanNotFoundException.class,

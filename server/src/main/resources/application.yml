@@ -2,6 +2,10 @@ server:
   port: 8081
 
 crc:
+  # Agent 服务内部调用（crc.scan.gateway=agent 时生效）
+  agent:
+    base-url: http://127.0.0.1:8000
+    internal-token: ${INTERNAL_TOKEN:dev-internal-token}
   scan:
-    # 扫描网关实现：mock（骨架阶段，默认）/ agent（真实 Agent 服务就绪后启用）
+    # 扫描网关实现：mock（骨架阶段，默认）/ agent（真实 Agent 服务）
     gateway: mock

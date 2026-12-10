@@ -60,7 +60,12 @@ public class InMemoryScanService implements ScanService {
         return task;
     }
 
-    /** 把 Agent 扫描网关事件桥接到任务状态机；未知阶段名忽略（向前兼容未知事件）。 */
+    /**
+     * 把 Agent 扫描网关事件桥接到任务状态机。
+     *
+     * <p>容错约定：未知阶段名忽略（向前兼容）；非法迁移（如 Agent 回放 {@code QUEUED}，
+     * 而任务本地已处于 QUEUED）按迟到/重复事件幂等忽略，不中断事件流。
+     */
     private static ScanEventListener bridgeTo(ScanTask task) {
         return new ScanEventListener() {
             @Override
@@ -71,7 +76,11 @@ public class InMemoryScanService implements ScanService {
                 } catch (IllegalArgumentException ignored) {
                     return;
                 }
-                task.advance(next, event.progress(), event.detail());
+                try {
+                    task.advance(next, event.progress(), event.detail());
+                } catch (IllegalStateException ignored) {
+                    // 迟到/重复阶段事件（Agent 流从 QUEUED 开始回放）：幂等忽略
+                }
             }
 
             @Override

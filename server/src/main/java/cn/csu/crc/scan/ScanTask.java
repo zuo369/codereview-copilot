@@ -62,8 +62,25 @@ public final class ScanTask {
     /**
      * 推进阶段（严格按状态机，非法迁移视为内部错误抛出）。
      * 由 ScanGateway 的阶段事件驱动。
+     *
+     * <p>同阶段事件视为进度细化：progress 前移时更新并派发，不换状态；
+     * progress 未前移（如 Agent 回放 {@code QUEUED}）则幂等忽略。
      */
     public synchronized void advance(ScanStatus next, int progress, String detail) {
+        if (next == null) {
+            throw new IllegalArgumentException("next 不能为 null（" + scanId + "）");
+        }
+        if (next == status) {
+            int target = clamp(progress);
+            if (target <= this.progress) {
+                return; // 迟到/重复事件：忽略
+            }
+            this.progress = target;
+            int snapshot = target;
+            dispatch(listener -> listener.onStage(
+                    new ScanStageEvent(next.name(), snapshot, detail)));
+            return;
+        }
         if (!status.canTransitionTo(next)) {
             throw new IllegalStateException(
                     "非法状态迁移：" + scanId + " " + status + " → " + next);

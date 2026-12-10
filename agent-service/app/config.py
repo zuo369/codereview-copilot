@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     # mock 编排阶段间隔（毫秒），联调时可调小
     mock_stage_delay_ms: int = 400
 
+    # 扫描编排每阶段/批次间隔（毫秒），联调时可调小（C3-1）
+    scan_stage_delay_ms: int = 120
+
     # 编排引擎：real = ReAct 真实评审；mock = 固定示例数据（前端联调免费用）
     review_engine: str = "real"
     # ReAct 循环步数上限（步数用尽后强制输出最终结果）

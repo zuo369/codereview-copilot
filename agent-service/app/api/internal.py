@@ -4,7 +4,8 @@
 - POST /reviews                      创建评审任务（同步返回 agentTaskId）
 - GET  /reviews/{id}/stream          阶段事件流（SSE）
 - GET  /reviews/{id}                 拉取最终结构化结果
-- POST /scans                        扫描任务（C3-1 实现，当前占位）
+- POST /scans                        创建仓库扫描任务（C3-1）
+- GET  /scans/{id}/stream            扫描阶段事件流（SSE，done 携带全量 findings）
 - GET  /models                       可用模型与策略清单
 - GET  /health                       健康检查
 """
@@ -18,6 +19,7 @@ from ..llm import registry
 from ..orchestrator.events import EventType, TaskEvent
 from ..orchestrator.task_manager import TaskStatus, manager
 from ..schemas.review import ReviewCreateRequest
+from ..schemas.scan import ScanCreateRequest
 from .deps import verify_internal_token
 
 router = APIRouter(
@@ -78,10 +80,45 @@ async def get_review_result(task_id: str) -> dict:
     return task.result.model_dump(by_alias=True)
 
 
-@router.post("/scans", status_code=501)
-async def create_scan() -> dict:
-    """仓库扫描任务（C3-1 实现）。"""
-    raise ApiError(5001, "扫描接口将在 C3-1 实现", status_code=501)
+@router.post("/scans", status_code=201)
+async def create_scan(request: ScanCreateRequest) -> dict:
+    """创建仓库扫描任务：立即返回 agentScanId，扫描编排在后台执行（C3-1）。"""
+    task = await manager.create_scan_task(request)
+    return {"agentScanId": task.id}
+
+
+@router.get("/scans/{task_id}/stream")
+async def stream_scan_events(task_id: str) -> StreamingResponse:
+    """扫描 SSE 事件流：回放已产生事件后实时推送。
+
+    事件：stage（QUEUED/CONTEXT_BUILD/ANALYZING/REPORTING）→ done（全量 findings）或 error。
+    """
+    task = manager.get_scan(task_id)
+    if task is None:
+        raise ApiError(3001, "扫描任务不存在", status_code=404)
+
+    async def event_generator():
+        index = 0
+        while True:
+            events, new_index = await task.wait_events(index, timeout=PING_INTERVAL_SECONDS)
+            if not events:
+                yield TaskEvent(EventType.PING, {}).to_sse()
+                continue
+            for event in events:
+                yield event.to_sse()
+                if event.type in (EventType.DONE, EventType.ERROR):
+                    return
+            index = new_index
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",  # 禁用 Nginx 缓冲，保证流式
+        },
+    )
 
 
 @router.get("/models")
