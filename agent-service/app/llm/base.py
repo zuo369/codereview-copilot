@@ -4,6 +4,18 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
 
+class LLMError(Exception):
+    """模型服务异常：code 对齐契约错误码 4xxx 段。
+
+    4201 超时；4202 服务不可用/请求错误；4203 鉴权失败；4204 响应解析失败。
+    """
+
+    def __init__(self, code: int, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
 @dataclass(slots=True)
 class LLMResponse:
     content: str
