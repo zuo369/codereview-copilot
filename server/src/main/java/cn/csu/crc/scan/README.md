@@ -4,6 +4,7 @@
 
 ```
 POST /api/v1/scans          创建扫描任务（仓库地址、分支、增量/全量），返回 {scanId, streamUrl}
+GET  /api/v1/scans?page=&pageSize=   任务分页列表（最新在前，前端列表页用）
 GET  /api/v1/scans/{id}     扫描进度与报告摘要（轮询降级用）
 GET  /api/v1/scans/{id}/stream   SSE 订阅进度（stage / done / error）
 ```
@@ -30,7 +31,7 @@ QUEUED → CONTEXT_BUILD → ANALYZING → REPORTING → DONE
 | `ScanGateway.java` / `MockScanGateway.java` | Agent 扫描接口抽象与 mock（对齐 `POST /internal/v1/scans`） |
 | `AgentScanClient.java` | 真实 Agent 网关：内部 HTTP 提交（5xx 退避重试 3 次）+ SSE 消费（stage → done 聚合，ping 忽略） |
 | `ScanEventListener.java` | 事件回调：`onStage` / `onDone(report)` / `onError(code, message)` |
-| `ScanController.java` | REST + SSE 端点，错误码 3001（不存在）/ 2001（参数） |
+| `ScanController.java` | REST + SSE 端点，错误码 3001（不存在）/ 2001（参数）；`mode` 忽略大小写（兼容前端 `incremental`/`full`） |
 | `ScanConfig.java` | 装配：`crc.scan.gateway=mock`（默认）/ `agent`（真实 Agent 服务） |
 | `model/` | 请求、阶段事件、报告、任务视图 record |
 
@@ -58,11 +59,21 @@ crc:
 - 统一响应体 `{code, message, data}` 由 common 包的全局包装接入（当前直接返回业务 JSON）；
 - 鉴权：`/api/v1/scans` 应纳入 JWT 拦截器（B 的 config 包就绪后接入）。
 
+## 与前端（模块 A）联调差异（待统一）
+
+列表分页结构 `{list, total, page, pageSize}` 已对齐；以下差异随持久化模型统一后同步契约
+（说明书 + shared/contracts）：
+
+- 任务标识：前端 `ScanTask.id: number` vs 后端 `scanId: String`（UUID hex）；
+- 报告聚合：后端 `byFile / byCategory / bySeverity`（Map）vs 前端 `fileStats / categoryStats / severityStats`（列表）；
+- 时间字段：前端期望 `createdAt / finishedAt`（ISO），后端视图当前未暴露；
+- `mode`：前端小写 `incremental` / `full`，后端已忽略大小写兼容（写入契约时可统一为小写）。
+
 ## 自测
 
 ```bash
 cd server
-mvn test   # 25 个用例：状态机 6 / 聚合 4 / 服务全链路 6 / REST+SSE 5 / AgentScanClient 4
+mvn test   # 30 个用例：状态机 6 / 聚合 4 / 服务全链路 8 / REST+SSE 8 / AgentScanClient 4
 ```
 
 真实启动冒烟：

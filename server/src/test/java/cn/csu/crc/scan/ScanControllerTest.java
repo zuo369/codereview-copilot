@@ -51,6 +51,47 @@ class ScanControllerTest {
     }
 
     @Test
+    void lowercaseModeIsAccepted() throws Exception {
+        // 前端契约用小写 'incremental' / 'full'：后端忽略大小写解析
+        mockMvc.perform(post("/api/v1/scans")
+                        .contentType("application/json")
+                        .content("{\"repositoryUrl\":\"https://example.com/repo.git\",\"mode\":\"full\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.scanId").isNotEmpty());
+    }
+
+    @Test
+    void listScansReturnsPageShape() throws Exception {
+        mockMvc.perform(post("/api/v1/scans")
+                        .contentType("application/json")
+                        .content("{\"repositoryUrl\":\"https://example.com/a.git\"}"))
+                .andExpect(status().isCreated());
+        // 保证 createdAt 毫秒级区分，使倒序断言稳定
+        Thread.sleep(5);
+        mockMvc.perform(post("/api/v1/scans")
+                        .contentType("application/json")
+                        .content("{\"repositoryUrl\":\"https://example.com/b.git\"}"))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(get("/api/v1/scans?page=1&pageSize=1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(2))
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.pageSize").value(1))
+                .andExpect(jsonPath("$.list.length()").value(1));
+    }
+
+    @Test
+    void listScansRejectsInvalidPageParams() throws Exception {
+        mockMvc.perform(get("/api/v1/scans?page=0"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(2001));
+        mockMvc.perform(get("/api/v1/scans?pageSize=101"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(2001));
+    }
+
+    @Test
     void missingRepositoryUrlReturns400() throws Exception {
         mockMvc.perform(post("/api/v1/scans")
                         .contentType("application/json")

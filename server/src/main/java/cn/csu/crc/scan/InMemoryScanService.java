@@ -1,10 +1,14 @@
 package cn.csu.crc.scan;
 
 import cn.csu.crc.scan.model.ScanCreateRequest;
+import cn.csu.crc.scan.model.ScanPageView;
 import cn.csu.crc.scan.model.ScanReport;
 import cn.csu.crc.scan.model.ScanStageEvent;
 import cn.csu.crc.scan.model.ScanTaskView;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -20,6 +24,9 @@ public class InMemoryScanService implements ScanService {
 
     /** 提交 Agent 扫描任务失败（系统错误段 5xxx）。 */
     private static final int SUBMIT_FAILED_CODE = 5002;
+
+    /** 分页参数上限（pageSize；page 下限在 listScans 校验）。 */
+    private static final int MAX_PAGE_SIZE = 100;
 
     private final Map<String, ScanTask> tasks = new ConcurrentHashMap<>();
 
@@ -40,6 +47,25 @@ public class InMemoryScanService implements ScanService {
             task.fail(SUBMIT_FAILED_CODE, "提交扫描任务失败：" + e.getMessage());
         }
         return task.view();
+    }
+
+    @Override
+    public ScanPageView listScans(int page, int pageSize) {
+        if (page < 1) {
+            throw new IllegalArgumentException("page 须 >= 1");
+        }
+        if (pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
+            throw new IllegalArgumentException("pageSize 须在 1~" + MAX_PAGE_SIZE + " 之间");
+        }
+        List<ScanTask> ordered = new ArrayList<>(tasks.values());
+        ordered.sort(Comparator.comparingLong(ScanTask::createdAt).reversed());
+        long offset = (long) (page - 1) * pageSize;
+        int from = (int) Math.min(offset, ordered.size());
+        int to = Math.min(from + pageSize, ordered.size());
+        List<ScanTaskView> list = ordered.subList(from, to).stream()
+                .map(ScanTask::view)
+                .toList();
+        return new ScanPageView(list, ordered.size(), page, pageSize);
     }
 
     @Override

@@ -1,6 +1,7 @@
 package cn.csu.crc.scan;
 
 import cn.csu.crc.scan.model.ScanCreateRequest;
+import cn.csu.crc.scan.model.ScanPageView;
 import cn.csu.crc.scan.model.ScanReport;
 import cn.csu.crc.scan.model.ScanStageEvent;
 import cn.csu.crc.scan.model.ScanTaskView;
@@ -193,5 +194,32 @@ class InMemoryScanServiceTest {
         assertThrows(ScanNotFoundException.class, () -> service.getTask("no-such-scan"));
         assertThrows(ScanNotFoundException.class,
                 () -> service.subscribe("no-such-scan", new CollectingListener()));
+    }
+
+    @Test
+    void listScansReturnsNewestFirstWithPaging() throws Exception {
+        ScanTaskView first = service.createScan(
+                new ScanCreateRequest("https://example.com/a.git", null, null));
+        // 保证 createdAt 毫秒级区分，使倒序断言稳定
+        Thread.sleep(5);
+        ScanTaskView second = service.createScan(
+                new ScanCreateRequest("https://example.com/b.git", null, null));
+
+        ScanPageView page1 = service.listScans(1, 1);
+        assertEquals(2, page1.total());
+        assertEquals(second.scanId(), page1.list().get(0).scanId(), "最新任务应排在第一页首位");
+
+        ScanPageView page2 = service.listScans(2, 1);
+        assertEquals(first.scanId(), page2.list().get(0).scanId());
+
+        // 超出末页：返回空列表而非报错
+        assertTrue(service.listScans(9, 10).list().isEmpty());
+    }
+
+    @Test
+    void listScansValidatesPageParams() {
+        assertThrows(IllegalArgumentException.class, () -> service.listScans(0, 20));
+        assertThrows(IllegalArgumentException.class, () -> service.listScans(1, 0));
+        assertThrows(IllegalArgumentException.class, () -> service.listScans(1, 101));
     }
 }

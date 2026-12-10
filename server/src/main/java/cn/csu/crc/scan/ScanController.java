@@ -1,6 +1,7 @@
 package cn.csu.crc.scan;
 
 import cn.csu.crc.scan.model.ScanCreateRequest;
+import cn.csu.crc.scan.model.ScanPageView;
 import cn.csu.crc.scan.model.ScanReport;
 import cn.csu.crc.scan.model.ScanStageEvent;
 import cn.csu.crc.scan.model.ScanTaskView;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -26,6 +28,7 @@ import java.util.Map;
  *
  * <ul>
  *   <li>{@code POST /api/v1/scans}：创建项目扫描任务，返回 {@code {scanId, streamUrl}}；</li>
+ *   <li>{@code GET /api/v1/scans?page=&pageSize=}：分页任务列表（最新在前，前端列表页用）；</li>
  *   <li>{@code GET /api/v1/scans/{id}}：扫描进度与报告摘要（轮询降级用）；</li>
  *   <li>{@code GET /api/v1/scans/{id}/stream}：SSE 订阅扫描进度
  *       （事件与评审一致：stage / done / error，均携带扫描报告）。</li>
@@ -57,6 +60,12 @@ public class ScanController {
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
                 "scanId", view.scanId(),
                 "streamUrl", "/api/v1/scans/" + view.scanId() + "/stream"));
+    }
+
+    @GetMapping
+    public ScanPageView listScans(@RequestParam(name = "page", defaultValue = "1") int page,
+                                  @RequestParam(name = "pageSize", defaultValue = "20") int pageSize) {
+        return scanService.listScans(page, pageSize);
     }
 
     @GetMapping("/{scanId}")
