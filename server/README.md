@@ -18,12 +18,17 @@ server/src/main/java/cn/csu/crc/
 
 完整任务清单见 [项目架构说明书](../../docs/项目架构说明书.md) 第 9.4 节（B2-1 ~ B2-8）与 9.5 节（C1-2、C3-1）。
 
-## 工程初始化步骤（B2-1）
+## 工程状态（C3-1 已初始化最小骨架）
+
+模块 C 于 C3-1 已初始化最小 Spring Boot 工程（`pom.xml` + 启动类 `CrcServerApplication`，
+Spring Boot 3.5.6 / Java 17 / Web + Test），供 scan 模块独立编译与单测。
+**模块 B 的 B2-1 直接在本工程基础上扩展**（补充 MyBatis / MySQL / Redis 依赖与
+`config` / `common` 包），无需重新生成工程。
 
 ```bash
 cd server
-# 可用 Spring Initializr 生成：Maven + Java 17 + Spring Web + MyBatis + MySQL Driver + Redis
-./mvnw spring-boot:run   # 端口 8081
+mvn test              # 单测（scan 模块 20 个用例）
+mvn spring-boot:run   # 启动，端口 8081（scan 默认 mock 网关，见 application.yml）
 ```
 
 ## 关键约定
@@ -35,6 +40,6 @@ cd server
 
 ## 提交前自测
 
-- `./mvnw test` 通过；
+- `mvn test` 通过；
 - 接口自测集合（Apifox/Postman）覆盖本次改动；
 - 涉及 SQL 变更时提交迁移脚本与说明。

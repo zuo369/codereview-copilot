@@ -1,0 +1,7 @@
+server:
+  port: 8081
+
+crc:
+  scan:
+    # 扫描网关实现：mock（骨架阶段，默认）/ agent（真实 Agent 服务就绪后启用）
+    gateway: mock
