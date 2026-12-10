@@ -1,0 +1,33 @@
+{
+  "name": "codereview-copilot-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "CodeReview Copilot Web 控制台（模块 A）：登录、评审历史、扫描报告、规则配置、用量统计",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "vue-tsc --noEmit",
+    "build": "npm run typecheck && vite build",
+    "lint": "eslint src",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@element-plus/icons-vue": "^2.3.1",
+    "axios": "^1.7.7",
+    "echarts": "^5.6.0",
+    "element-plus": "^2.9.0",
+    "pinia": "^2.3.0",
+    "vue": "^3.5.13",
+    "vue-router": "^4.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "eslint": "^9.15.0",
+    "eslint-plugin-vue": "^9.32.0",
+    "typescript": "~5.6.3",
+    "typescript-eslint": "^8.15.0",
+    "vite": "^6.0.5",
+    "vue-tsc": "^2.1.10"
+  }
+}
