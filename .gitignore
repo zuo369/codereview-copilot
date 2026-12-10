@@ -32,9 +32,12 @@ venv/
 .ruff_cache/
 # 数据集原始文件不入库（仅清单与构建脚本入库）
 agent-service/evaluation/datasets/raw/
+agent-service/evaluation/datasets/splits/
 agent-service/evaluation/experiments/*.log
 *.safetensors
 *.ckpt
+# LoRA 训练产物不入库（配置与实验记录入库）
+agent-service/training/outputs/
 
 # ---- IDE ----
 .idea/
