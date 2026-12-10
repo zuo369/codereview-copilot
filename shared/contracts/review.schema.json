@@ -1,0 +1,129 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/codereview-copilot/contracts/review.schema.json",
+  "title": "CodeReview Copilot 跨端契约",
+  "description": "v1.0 - 三端（VS Code 插件 / JetBrains 插件 / Web 控制台）与后端接口的唯一事实来源。修改须经组长评审并同步更新 examples/。",
+  "definitions": {
+    "Severity": {
+      "type": "string",
+      "enum": ["BLOCKER", "MAJOR", "MINOR", "INFO"],
+      "description": "严重级别：BLOCKER=阻断 ISSUE 级缺陷；MAJOR=严重；MINOR=次要；INFO=提示"
+    },
+    "Category": {
+      "type": "string",
+      "enum": ["BUG", "SECURITY", "PERFORMANCE", "MAINTAINABILITY", "STYLE"],
+      "description": "问题类别"
+    },
+    "ReviewTrigger": {
+      "type": "string",
+      "enum": ["selection", "file", "save", "scan"],
+      "description": "触发方式：选区 / 整文件 / 保存自检 / 项目扫描"
+    },
+    "RepositoryRef": {
+      "type": "object",
+      "required": ["id", "branch", "commit"],
+      "properties": {
+        "id": { "type": "integer", "description": "仓库 ID（后端分配）" },
+        "branch": { "type": "string" },
+        "commit": { "type": "string", "description": "当前 commit 短哈希" }
+      },
+      "additionalProperties": false
+    },
+    "Selection": {
+      "type": "object",
+      "required": ["startLine", "endLine"],
+      "properties": {
+        "startLine": { "type": "integer", "minimum": 1 },
+        "endLine": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "FileContext": {
+      "type": "object",
+      "required": ["path", "languageId", "content"],
+      "properties": {
+        "path": { "type": "string", "description": "仓库相对路径，使用 / 分隔" },
+        "languageId": { "type": "string", "description": "IDE 语言标识，如 typescript / java / python" },
+        "content": { "type": "string", "description": "文件全文（选区评审时为所属文件内容）" },
+        "selection": { "$ref": "#/definitions/Selection" },
+        "diff": { "type": "string", "description": "可选：保存触发时仅上传的变更片段（unified diff 格式）" }
+      },
+      "additionalProperties": false
+    },
+    "ReviewOptions": {
+      "type": "object",
+      "properties": {
+        "severityThreshold": { "$ref": "#/definitions/Severity", "description": "低于该级别的问题不回传，默认 INFO" },
+        "ruleIds": {
+          "type": "array",
+          "items": { "type": "integer" },
+          "description": "启用的自定义规则 ID 列表；空表示使用默认规则集"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ReviewCreateRequest": {
+      "type": "object",
+      "required": ["trigger", "repository", "files"],
+      "properties": {
+        "trigger": { "$ref": "#/definitions/ReviewTrigger" },
+        "repository": { "$ref": "#/definitions/RepositoryRef" },
+        "files": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": { "$ref": "#/definitions/FileContext" }
+        },
+        "options": { "$ref": "#/definitions/ReviewOptions" }
+      },
+      "additionalProperties": false
+    },
+    "Finding": {
+      "type": "object",
+      "required": ["filePath", "startLine", "endLine", "severity", "category", "title", "message", "suggestion", "agentSource"],
+      "properties": {
+        "filePath": { "type": "string" },
+        "startLine": { "type": "integer", "minimum": 1 },
+        "endLine": { "type": "integer", "minimum": 1 },
+        "severity": { "$ref": "#/definitions/Severity" },
+        "category": { "$ref": "#/definitions/Category" },
+        "title": { "type": "string", "maxLength": 120, "description": "一句话问题描述" },
+        "message": { "type": "string", "description": "问题详情与依据（可含推理摘要）" },
+        "suggestion": { "type": "string", "description": "修改建议，尽量给出可直接采用的代码或明确改法" },
+        "agentSource": { "type": "string", "description": "产出该意见的 Agent 标识，如 review-agent / rag-agent" }
+      },
+      "additionalProperties": false
+    },
+    "Usage": {
+      "type": "object",
+      "required": ["promptTokens", "completionTokens", "cost"],
+      "properties": {
+        "promptTokens": { "type": "integer", "minimum": 0 },
+        "completionTokens": { "type": "integer", "minimum": 0 },
+        "cost": { "type": "number", "minimum": 0, "description": "估算费用（元）" },
+        "durationMs": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "ReviewResult": {
+      "type": "object",
+      "required": ["reviewId", "findings", "summary"],
+      "properties": {
+        "reviewId": { "type": "integer" },
+        "findings": { "type": "array", "items": { "$ref": "#/definitions/Finding" } },
+        "summary": { "type": "string", "description": "总体结论，如：共发现 5 个问题（1 阻断 / 2 严重 / 2 提示）" },
+        "usage": { "$ref": "#/definitions/Usage" }
+      },
+      "additionalProperties": false
+    },
+    "ApiResponse": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "type": "integer", "description": "0 表示成功；错误码分段：1xxx 认证、2xxx 参数、3xxx 任务、4xxx 模型服务、5xxx 系统" },
+        "message": { "type": "string" },
+        "data": {}
+      }
+    }
+  }
+}

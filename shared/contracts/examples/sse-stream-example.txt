@@ -1,0 +1,26 @@
+# SSE 流完整示例（一次选区评审请求的推送序列）
+# 对应端点：GET /api/v1/reviews/101/stream
+
+event: stage
+data: {"stage":"QUEUED","progress":0,"detail":"任务已创建，等待调度"}
+
+event: stage
+data: {"stage":"CONTEXT_BUILD","progress":15,"detail":"采集文件上下文并构建切片"}
+
+event: stage
+data: {"stage":"RAG_RETRIEVE","progress":35,"detail":"检索关联代码与调用链"}
+
+event: ping
+data: {}
+
+event: stage
+data: {"stage":"AGENT_REASONING","progress":55,"detail":"多 Agent 协同推理中"}
+
+event: finding
+data: {"filePath":"src/service/user.ts","startLine":3,"endLine":3,"severity":"MAJOR","category":"BUG","title":"find 可能返回 undefined 导致空指针","message":"users.find 未命中时返回 undefined……","suggestion":"增加判空处理……","agentSource":"review-agent"}
+
+event: stage
+data: {"stage":"REVIEW_GENERATE","progress":85,"detail":"生成评审意见并汇总"}
+
+event: done
+data: {"reviewId":101,"summary":"共发现 1 个问题（0 阻断 / 1 严重 / 0 提示）","usage":{"promptTokens":3200,"completionTokens":850,"cost":0.12,"durationMs":18500}}

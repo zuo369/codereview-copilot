@@ -1,0 +1,29 @@
+name: contract-ci
+
+on:
+  push:
+    paths:
+      - "shared/contracts/**"
+      - ".github/workflows/contract-ci.yml"
+  pull_request:
+    paths:
+      - "shared/contracts/**"
+      - ".github/workflows/contract-ci.yml"
+
+jobs:
+  validate-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install jsonschema
+        run: pip install jsonschema
+
+      - name: Validate contracts
+        run: python shared/contracts/validate_contracts.py

@@ -1,0 +1,23 @@
+{
+  "trigger": "selection",
+  "repository": {
+    "id": 1,
+    "branch": "main",
+    "commit": "abc123f"
+  },
+  "files": [
+    {
+      "path": "src/service/user.ts",
+      "languageId": "typescript",
+      "content": "export function findUser(users: User[], id: string) {\n  const user = users.find(u => u.id === id);\n  return user.name;\n}\n",
+      "selection": {
+        "startLine": 1,
+        "endLine": 4
+      }
+    }
+  ],
+  "options": {
+    "severityThreshold": "INFO",
+    "ruleIds": [1, 2]
+  }
+}
