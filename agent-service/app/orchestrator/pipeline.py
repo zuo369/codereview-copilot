@@ -11,6 +11,8 @@ import asyncio
 import logging
 import time
 
+from ..agents.base import AgentContext
+from ..agents.registry import create_agent
 from ..agents.review_agent import ReviewAgent
 from ..config import settings
 from ..llm.base import LLMError
@@ -110,9 +112,10 @@ async def _run_mock(task: AgentTask) -> None:
 
 
 async def _run_real(task: AgentTask) -> None:
-    """真实流水线：ReAct 评审 Agent 驱动，usage 为真实计量。"""
+    """真实流水线：多 Agent 链（状态→差异→检索→总结→评审），usage 为真实计量。"""
     started = time.monotonic()
-    model_id = select_model("review")
+    review_model = select_model("review")
+    summary_model = select_model("summarize")
 
     await _publish_stage(task, ReviewStage.QUEUED, 5, "任务已入队，等待调度")
 
@@ -121,15 +124,34 @@ async def _run_real(task: AgentTask) -> None:
         await _publish_stage(task, ReviewStage.QUEUED, 8, "并发已满，等待评审配额")
     async with semaphore:
         task.status = TaskStatus.RUNNING
+        ctx = AgentContext(request=task.request)
+
+        # 1. 仓库状态 Agent：确认分支/commit 与文件清单
+        repo_product = await create_agent("repo-status").run(ctx)
+        ctx.artifacts["repo-status"] = repo_product.data
+        await _publish_stage(task, ReviewStage.CONTEXT_BUILD, 15, repo_product.summary)
+
+        # 2. Codediff Agent：解析变更边界
+        diff_product = await create_agent("codediff").run(ctx)
+        ctx.artifacts["codediff"] = diff_product.data
+        await _publish_stage(task, ReviewStage.CONTEXT_BUILD, 30, diff_product.summary)
+
+        # 3. RAG / 调用图 Agent：图谱检索（未接入时自动降级为空切片）
+        rag_product = await create_agent("rag").run(ctx)
+        ctx.artifacts["rag"] = rag_product.data
+        await _publish_stage(task, ReviewStage.RAG_RETRIEVE, 50, rag_product.summary)
+
+        # 4. 总结 Agent：压缩全局上下文（失败自动降级本地摘要）
+        summary_product = await create_agent("summary").run(ctx)
+        ctx.artifacts["summary"] = summary_product.data
         await _publish_stage(
             task,
-            ReviewStage.CONTEXT_BUILD,
-            25,
-            f"构建上下文：{len(task.request.files)} 个文件",
+            ReviewStage.AGENT_REASONING,
+            55,
+            f"上下文摘要：{summary_product.summary[:60]}",
         )
-        # 轻量模式：图谱检索在 C2-4 接入，当前仅用文件上下文（对应降级策略“仅 diff 上下文”）
-        await _publish_stage(task, ReviewStage.RAG_RETRIEVE, 50, "轻量模式：跳过图谱检索，仅用文件上下文")
 
+        # 5. 评审 Agent：ReAct 循环（上下文含摘要与变更统计）
         agent = ReviewAgent()
 
         async def on_step(index: int, step) -> None:
@@ -141,29 +163,37 @@ async def _run_real(task: AgentTask) -> None:
                 detail = f"第 {index + 1} 步：推理中"
             await _publish_stage(task, ReviewStage.AGENT_REASONING, min(60 + index * 5, 85), detail)
 
-        run_result = await agent.run(task.request, on_step=on_step)
+        run_result = await agent.run(ctx, on_step=on_step)
+        findings = run_result.data.get("findings", [])
         await _publish_stage(
             task,
             ReviewStage.REVIEW_GENERATE,
             90,
-            f"生成 {len(run_result.findings)} 条评审意见",
+            f"生成 {len(findings)} 条评审意见",
         )
 
-        for finding in run_result.findings:
+        for finding in findings:
             await task.publish(TaskEvent(EventType.FINDING, finding.model_dump(by_alias=True)))
 
-        summary = run_result.summary or f"共发现 {len(run_result.findings)} 个问题"
+        summary = run_result.data.get("summary") or f"共发现 {len(findings)} 个问题"
         if run_result.degraded:
             summary = f"{summary}（模型输出未收敛，结果可能不完整）"
 
+        # 用量按模型分别计费后汇总（总结走轻量模型，评审走主模型）
+        prompt_tokens = summary_product.prompt_tokens + run_result.prompt_tokens
+        completion_tokens = summary_product.completion_tokens + run_result.completion_tokens
+        cost = estimate_cost(
+            summary_model, summary_product.prompt_tokens, summary_product.completion_tokens
+        ) + estimate_cost(review_model, run_result.prompt_tokens, run_result.completion_tokens)
+
         result = ReviewResult(
             review_id=0,  # 占位：后端转发时替换为自身 reviewId
-            findings=run_result.findings,
+            findings=findings,
             summary=summary,
             usage=Usage(
-                prompt_tokens=run_result.prompt_tokens,
-                completion_tokens=run_result.completion_tokens,
-                cost=estimate_cost(model_id, run_result.prompt_tokens, run_result.completion_tokens),
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                cost=cost,
                 duration_ms=int((time.monotonic() - started) * 1000),
             ),
         )

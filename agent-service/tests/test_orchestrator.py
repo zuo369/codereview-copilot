@@ -9,6 +9,7 @@ import asyncio
 
 import pytest
 
+from app.agents.base import AgentContext
 from app.agents.review_agent import ReviewAgent
 from app.config import settings
 from app.llm.base import LLMClient, LLMError, LLMResponse
@@ -89,7 +90,14 @@ def test_context_build_contains_file_and_isolation():
     assert "<代码上下文>" in messages[1]["content"]
     assert "src/app.py" in messages[1]["content"]
     assert "return a - b" in messages[1]["content"]
+    assert "【上下文摘要】" not in messages[1]["content"]
     assert build_info == {"files": 1, "chars": build_info["chars"], "truncated": False}
+
+
+def test_context_includes_summary_artifact():
+    artifacts = {"summary": {"summary": "本次变更修复加法实现并调整缩进。"}}
+    messages, _build_info = build_review_messages(make_request(), artifacts)
+    assert "【上下文摘要】本次变更修复加法实现并调整缩进。" in messages[1]["content"]
 
 
 def test_context_truncates_large_file():
@@ -194,10 +202,11 @@ async def test_review_agent_sanitize_hallucination():
         },
     }
     agent = ReviewAgent(client=ScriptedLLM([final]))
-    result = await agent.run(make_request())
+    result = await agent.run(AgentContext(request=make_request()))
 
-    assert len(result.findings) == 1  # 幻觉文件被丢弃
-    finding = result.findings[0]
+    findings = result.data["findings"]
+    assert len(findings) == 1  # 幻觉文件被丢弃
+    finding = findings[0]
     assert finding.start_line == 2 and finding.end_line == 2  # clamp 到文件行数（2 行）
     assert finding.agent_source == "review-agent"
 
@@ -215,20 +224,26 @@ async def test_pipeline_real_engine(monkeypatch):
 
     assert stage_names(task) == [
         "QUEUED",
-        "CONTEXT_BUILD",
-        "RAG_RETRIEVE",
-        "AGENT_REASONING",
+        "CONTEXT_BUILD",  # 仓库状态 Agent
+        "CONTEXT_BUILD",  # Codediff Agent
+        "RAG_RETRIEVE",  # RAG 降级
+        "AGENT_REASONING",  # 总结 Agent
+        "AGENT_REASONING",  # 评审 Agent 第 1 步
         "REVIEW_GENERATE",
     ]
     findings = [e for e in task.events if e.type is EventType.FINDING]
     assert len(findings) == 1
     assert findings[0].data["filePath"] == "src/app.py"
 
+    # 总结 Agent 的摘要应注入评审提示词
+    assert "离线测试摘要" in scripted.received[0][1]["content"]
+
     assert task.events[-1].type is EventType.DONE
     assert task.result is not None
     assert task.result.usage is not None
-    assert task.result.usage.prompt_tokens == 100
-    assert task.result.usage.cost > 0  # 真实计费估算
+    assert task.result.usage.prompt_tokens == 110  # 评审 100 + 总结 10
+    assert task.result.usage.completion_tokens == 55  # 评审 50 + 总结 5
+    assert task.result.usage.cost > 0  # 真实计费估算（两模型分别计费后汇总）
 
 
 async def test_pipeline_real_degraded_still_done(monkeypatch):

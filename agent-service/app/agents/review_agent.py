@@ -6,37 +6,53 @@
 - title 截断到契约上限（120 字符）。
 """
 
+from pydantic import BaseModel, Field
+
 from ..llm.base import LLMClient
 from ..llm.registry import get_client, select_model
 from ..orchestrator.context import build_review_messages
 from ..orchestrator.react import ModelFinding, run_react_loop
 from ..orchestrator.tools import build_review_tools
 from ..schemas.review import Finding, ReviewCreateRequest
-from .base import AgentRunResult, BaseReviewAgent
+from .base import AgentContext, AgentProduct, BaseAgent
+from .registry import register_agent
 
 _TITLE_MAX = 120  # 契约约束：title ≤ 120 字符
 
 _DEGRADED_SUMMARY = "评审已降级：模型输出未按协议收敛，未生成结构化评审意见。"
 
 
-class ReviewAgent(BaseReviewAgent):
-    """通用评审 Agent（C2-3 将按领域拆分为多个专职 Agent）。"""
+class ReviewAgentOutput(BaseModel):
+    """评审 Agent 的结构化产出（与契约 Finding 对齐）。"""
+
+    findings: list[Finding] = Field(default_factory=list)
+    summary: str = ""
+
+
+@register_agent
+class ReviewAgent(BaseAgent):
+    """评审 Agent：ReAct 循环产出结构化 findings。"""
 
     name = "review-agent"
+    description = "结合上下文逐问题推理，生成结构化评审意见"
+    tools = ("search_code",)
+    output_schema = ReviewAgentOutput
 
     def __init__(self, client: LLMClient | None = None) -> None:
         self._client = client
 
-    async def run(self, request: ReviewCreateRequest, on_step=None) -> AgentRunResult:
-        messages, _build_info = build_review_messages(request)
+    async def run(self, ctx: AgentContext, on_step=None) -> AgentProduct:
+        request = ctx.request
+        messages, _build_info = build_review_messages(request, ctx.artifacts)
         tools = build_review_tools(request)
         client = self._client or get_client(select_model("review"))
 
         outcome = await run_react_loop(client, messages, tools, on_step=on_step)
 
         if outcome.final is None:
-            return AgentRunResult(
-                findings=[],
+            return AgentProduct(
+                agent=self.name,
+                data={"findings": [], "summary": _DEGRADED_SUMMARY},
                 summary=_DEGRADED_SUMMARY,
                 prompt_tokens=outcome.prompt_tokens,
                 completion_tokens=outcome.completion_tokens,
@@ -46,8 +62,9 @@ class ReviewAgent(BaseReviewAgent):
 
         findings = self._sanitize(outcome.final.findings, request)
         summary = outcome.final.summary.strip() or f"共发现 {len(findings)} 个问题"
-        return AgentRunResult(
-            findings=findings,
+        return AgentProduct(
+            agent=self.name,
+            data={"findings": findings, "summary": summary},
             summary=summary,
             prompt_tokens=outcome.prompt_tokens,
             completion_tokens=outcome.completion_tokens,

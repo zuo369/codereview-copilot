@@ -46,9 +46,13 @@ def _clip(text: str, limit: int) -> str:
     return text[:limit] + f"\n…（已截断，原长 {len(text)} 字符）"
 
 
-def build_review_messages(request: ReviewCreateRequest) -> tuple[list[dict], dict]:
+def build_review_messages(
+    request: ReviewCreateRequest,
+    artifacts: dict[str, dict] | None = None,
+) -> tuple[list[dict], dict]:
     """组装评审对话消息。
 
+    :param artifacts: 上游 Agent 产物（summary 摘要会注入提示词，引导评审关注点）
     @return (messages, build_info)：build_info 供阶段事件展示（文件数 / 是否截断）
     """
     repo = request.repository
@@ -56,6 +60,10 @@ def build_review_messages(request: ReviewCreateRequest) -> tuple[list[dict], dic
         f"仓库 #{repo.id}（分支：{repo.branch or 'default'}，commit：{repo.commit[:8] or 'unknown'}）",
         f"触发方式：{request.trigger.value}；待评审文件 {len(request.files)} 个。",
     ]
+
+    summary_text = ((artifacts or {}).get("summary") or {}).get("summary", "").strip()
+    if summary_text:
+        sections.insert(0, f"【上下文摘要】{summary_text}")
 
     truncated = False
     total = 0
