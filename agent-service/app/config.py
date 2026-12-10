@@ -35,5 +35,14 @@ class Settings(BaseSettings):
     # mock 编排阶段间隔（毫秒），联调时可调小
     mock_stage_delay_ms: int = 400
 
+    # 编排引擎：real = ReAct 真实评审；mock = 固定示例数据（前端联调免费用）
+    review_engine: str = "real"
+    # ReAct 循环步数上限（步数用尽后强制输出最终结果）
+    react_max_steps: int = 3
+    # 单次模型调用最大输出 tokens（推理模型需要空间输出思考过程）
+    react_max_tokens: int = 4096
+    # 全局并发评审任务上限（防多任务同时跑爆模型限流）
+    max_concurrent_reviews: int = 2
+
 
 settings = Settings()

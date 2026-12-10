@@ -8,8 +8,9 @@ from fastapi.testclient import TestClient
 from app.config import settings
 from app.main import app
 
-# 测试加速：mock 阶段间隔压到 1ms
+# 测试加速：mock 阶段间隔压到 1ms；熏烟全链路固定使用 mock 引擎（真实引擎由 test_orchestrator 覆盖）
 settings.mock_stage_delay_ms = 1
+settings.review_engine = "mock"
 
 TOKEN = {"X-Internal-Token": settings.internal_token}
 

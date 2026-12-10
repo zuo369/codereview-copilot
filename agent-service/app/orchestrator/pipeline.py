@@ -1,18 +1,40 @@
-"""M1 mock 编排流水线：按 SSE 契约推进阶段事件并产出示例 findings。
+"""编排流水线：双引擎（C2-2）。
 
-C2-2 / C2-3 将在此接入 ReAct + CoT 状态机与五个专职 Agent
-（仓库状态 / RAG 调用图 / Codediff / 总结 / 评审），对外接口保持不变。
+- real：ReAct + CoT 真实评审（上下文构建 → 轻量检索占位 → Agent 推理 → 结构化产出）
+- mock：固定示例数据（供模块 A/B 联调时免费用、速度可控）
+
+阶段事件遵循 SSE 契约（sse-events.md）：QUEUED → CONTEXT_BUILD → RAG_RETRIEVE
+→ AGENT_REASONING → REVIEW_GENERATE → (finding)* → done/error。
 """
 
 import asyncio
+import logging
 import time
 
+from ..agents.review_agent import ReviewAgent
 from ..config import settings
+from ..llm.base import LLMError
+from ..llm.registry import estimate_cost, select_model
 from ..schemas.review import Category, Finding, ReviewResult, Severity, Usage
 from .events import EventType, ReviewStage, TaskEvent
 from .task_manager import AgentTask, TaskStatus
 
-_STAGE_PLAN: list[tuple[ReviewStage, int, str]] = [
+logger = logging.getLogger(__name__)
+
+# 全局并发信号量：按事件循环缓存（生产单循环共享；测试跨循环安全）
+_semaphores: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}
+
+
+def _get_review_semaphore() -> asyncio.Semaphore:
+    loop = asyncio.get_running_loop()
+    semaphore = _semaphores.get(loop)
+    if semaphore is None:
+        semaphore = asyncio.Semaphore(max(1, settings.max_concurrent_reviews))
+        _semaphores[loop] = semaphore
+    return semaphore
+
+
+_MOCK_STAGE_PLAN: list[tuple[ReviewStage, int, str]] = [
     (ReviewStage.QUEUED, 5, "任务已入队，等待调度"),
     (ReviewStage.CONTEXT_BUILD, 25, "构建仓库状态与上下文"),
     (ReviewStage.RAG_RETRIEVE, 50, "知识图谱检索相关代码"),
@@ -21,8 +43,14 @@ _STAGE_PLAN: list[tuple[ReviewStage, int, str]] = [
 ]
 
 
+async def _publish_stage(task: AgentTask, stage: ReviewStage, progress: int, detail: str) -> None:
+    await task.publish(
+        TaskEvent(EventType.STAGE, {"stage": stage.value, "progress": progress, "detail": detail})
+    )
+
+
 def _build_mock_findings(task: AgentTask) -> list[Finding]:
-    """构造与请求文件对应的示例 findings（mock 数据，接入真实 Agent 后移除）。"""
+    """构造与请求文件对应的示例 findings（mock 引擎专用）。"""
     first = task.request.files[0]
     return [
         Finding(
@@ -32,7 +60,7 @@ def _build_mock_findings(task: AgentTask) -> list[Finding]:
             severity=Severity.MINOR,
             category=Category.MAINTAINABILITY,
             title="mock：示例评审意见一",
-            message="这是 M1 阶段 mock 编排产出的示例意见，用于联调 SSE 链路。",
+            message="这是 mock 引擎产出的示例意见，用于联调 SSE 链路。",
             suggestion="接入真实评审 Agent 后，此条将由模型推理结果替换。",
             agent_source="review-agent",
         ),
@@ -50,37 +78,115 @@ def _build_mock_findings(task: AgentTask) -> list[Finding]:
     ]
 
 
-async def run_review_pipeline(task: AgentTask) -> None:
-    """mock 流水线：阶段事件 → finding 流式推送 → done。异常统一转为 error 事件。"""
+async def _run_mock(task: AgentTask) -> None:
+    """mock 流水线：固定阶段与示例 findings。"""
     started = time.monotonic()
     delay = max(settings.mock_stage_delay_ms, 0) / 1000
-    try:
-        task.status = TaskStatus.RUNNING
-        for stage, progress, detail in _STAGE_PLAN:
-            await asyncio.sleep(delay)
-            await task.publish(
-                TaskEvent(EventType.STAGE, {"stage": stage.value, "progress": progress, "detail": detail})
-            )
+    task.status = TaskStatus.RUNNING
 
-        findings = _build_mock_findings(task)
-        for finding in findings:
-            await asyncio.sleep(delay / 2)
+    for stage, progress, detail in _MOCK_STAGE_PLAN:
+        await asyncio.sleep(delay)
+        await _publish_stage(task, stage, progress, detail)
+
+    findings = _build_mock_findings(task)
+    for finding in findings:
+        await asyncio.sleep(delay / 2)
+        await task.publish(TaskEvent(EventType.FINDING, finding.model_dump(by_alias=True)))
+
+    result = ReviewResult(
+        review_id=0,  # 占位：后端转发时替换为自身 reviewId
+        findings=findings,
+        summary=f"共发现 {len(findings)} 个问题（mock 编排输出）",
+        usage=Usage(
+            prompt_tokens=1200,
+            completion_tokens=300,
+            cost=0.0,
+            duration_ms=int((time.monotonic() - started) * 1000),
+        ),
+    )
+    task.result = result
+    task.status = TaskStatus.DONE
+    await task.publish(TaskEvent(EventType.DONE, result.model_dump(by_alias=True)))
+
+
+async def _run_real(task: AgentTask) -> None:
+    """真实流水线：ReAct 评审 Agent 驱动，usage 为真实计量。"""
+    started = time.monotonic()
+    model_id = select_model("review")
+
+    await _publish_stage(task, ReviewStage.QUEUED, 5, "任务已入队，等待调度")
+
+    semaphore = _get_review_semaphore()
+    if semaphore.locked():
+        await _publish_stage(task, ReviewStage.QUEUED, 8, "并发已满，等待评审配额")
+    async with semaphore:
+        task.status = TaskStatus.RUNNING
+        await _publish_stage(
+            task,
+            ReviewStage.CONTEXT_BUILD,
+            25,
+            f"构建上下文：{len(task.request.files)} 个文件",
+        )
+        # 轻量模式：图谱检索在 C2-4 接入，当前仅用文件上下文（对应降级策略“仅 diff 上下文”）
+        await _publish_stage(task, ReviewStage.RAG_RETRIEVE, 50, "轻量模式：跳过图谱检索，仅用文件上下文")
+
+        agent = ReviewAgent()
+
+        async def on_step(index: int, step) -> None:
+            if step.action is not None:
+                detail = f"第 {index + 1} 步：调用 {step.action.tool} 查证"
+            elif step.final is not None:
+                detail = f"第 {index + 1} 步：输出最终评审结论"
+            else:
+                detail = f"第 {index + 1} 步：推理中"
+            await _publish_stage(task, ReviewStage.AGENT_REASONING, min(60 + index * 5, 85), detail)
+
+        run_result = await agent.run(task.request, on_step=on_step)
+        await _publish_stage(
+            task,
+            ReviewStage.REVIEW_GENERATE,
+            90,
+            f"生成 {len(run_result.findings)} 条评审意见",
+        )
+
+        for finding in run_result.findings:
             await task.publish(TaskEvent(EventType.FINDING, finding.model_dump(by_alias=True)))
+
+        summary = run_result.summary or f"共发现 {len(run_result.findings)} 个问题"
+        if run_result.degraded:
+            summary = f"{summary}（模型输出未收敛，结果可能不完整）"
 
         result = ReviewResult(
             review_id=0,  # 占位：后端转发时替换为自身 reviewId
-            findings=findings,
-            summary=f"共发现 {len(findings)} 个问题（mock 编排输出）",
+            findings=run_result.findings,
+            summary=summary,
             usage=Usage(
-                prompt_tokens=1200,
-                completion_tokens=300,
-                cost=0.0,
+                prompt_tokens=run_result.prompt_tokens,
+                completion_tokens=run_result.completion_tokens,
+                cost=estimate_cost(model_id, run_result.prompt_tokens, run_result.completion_tokens),
                 duration_ms=int((time.monotonic() - started) * 1000),
             ),
         )
         task.result = result
         task.status = TaskStatus.DONE
         await task.publish(TaskEvent(EventType.DONE, result.model_dump(by_alias=True)))
+
+
+async def run_review_pipeline(task: AgentTask) -> None:
+    """按配置选择引擎执行；异常统一兜底为契约 error 事件。
+
+    LLMError（4xxx）保留原错误码，便于后端区分“模型服务不可用”与系统错误。
+    """
+    try:
+        if settings.review_engine.lower() == "mock":
+            await _run_mock(task)
+        else:
+            await _run_real(task)
+    except LLMError as exc:
+        logger.warning("模型服务失败 task=%s code=%s %s", task.id, exc.code, exc.message)
+        task.status = TaskStatus.ERROR
+        await task.publish(TaskEvent(EventType.ERROR, {"code": exc.code, "message": exc.message}))
     except Exception as exc:  # noqa: BLE001 - 兜底转为契约 error 事件
+        logger.exception("编排执行失败 task=%s", task.id)
         task.status = TaskStatus.ERROR
         await task.publish(TaskEvent(EventType.ERROR, {"code": 5001, "message": f"编排执行失败：{exc}"}))
