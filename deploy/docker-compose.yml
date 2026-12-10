@@ -45,7 +45,7 @@ services:
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?请在 deploy/.env 中配置 INTERNAL_TOKEN}
       ERNIE_API_KEY: ${ERNIE_API_KEY:-}
       ERNIE_SECRET_KEY: ${ERNIE_SECRET_KEY:-}
-      MODEL_DEFAULT: ${MODEL_DEFAULT:-ernie-4.0}
+      MODEL_DEFAULT: ${MODEL_DEFAULT:-ernie-5.1}
     expose:
       - "8000"
     depends_on:
