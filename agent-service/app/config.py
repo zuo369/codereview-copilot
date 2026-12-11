@@ -47,5 +47,8 @@ class Settings(BaseSettings):
     # 全局并发评审任务上限（防多任务同时跑爆模型限流）
     max_concurrent_reviews: int = 2
 
+    # 知识图谱磁盘缓存目录（C2-4；空 = ~/.crc/graphs，测试可指向临时目录）
+    graph_cache_dir: str = ""
+
 
 settings = Settings()
