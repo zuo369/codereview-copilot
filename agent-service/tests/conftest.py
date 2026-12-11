@@ -16,3 +16,11 @@ class OfflineLLM(LLMClient):
 def offline_summary_client(monkeypatch):
     """总结 Agent 默认注入离线桩，防止测试误调真实模型（个别测试可自行覆盖）。"""
     monkeypatch.setattr("app.agents.summary_agent.get_client", lambda model_id=None: OfflineLLM())
+
+
+@pytest.fixture(autouse=True)
+def isolated_graph_cache(tmp_path, monkeypatch):
+    """知识图谱磁盘缓存隔离到测试临时目录（每测试独立，避免污染用户目录）。"""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "graph_cache_dir", str(tmp_path / "graphs"))

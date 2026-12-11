@@ -3,6 +3,7 @@
 from .cache import cache_key, clear_cache, load_cached, save_cached
 from .graph import CodeGraph, Edge, EdgeKind, Node, NodeKind, build_node_id
 from .parser import build_graph
+from .retriever import RetrievalResult, RetrievedSlice, retrieve
 
 __all__ = [
     "CodeGraph",
@@ -10,10 +11,13 @@ __all__ = [
     "EdgeKind",
     "Node",
     "NodeKind",
+    "RetrievalResult",
+    "RetrievedSlice",
     "build_graph",
     "build_node_id",
     "cache_key",
     "clear_cache",
     "load_cached",
+    "retrieve",
     "save_cached",
 ]

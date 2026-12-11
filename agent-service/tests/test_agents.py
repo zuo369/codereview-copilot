@@ -140,17 +140,31 @@ async def test_codediff_agent_without_diff():
     assert "未包含 diff" in product.summary
 
 
-# ---------- RAG Agent（降级占位） ----------
+# ---------- RAG Agent（图谱检索，C2-4） ----------
 
 
-async def test_rag_agent_fallback_degraded():
+async def test_rag_agent_graph_mode():
+    agent = create_agent("rag")
+    product = await agent.run(AgentContext(request=make_request()))
+
+    assert product.agent == "rag"
+    assert product.data["mode"] == "graph"  # demo.py 的 add 函数被解析，图谱可用
+    assert not product.degraded
+    assert "图谱检索" in product.summary
+
+
+async def test_rag_agent_fallback_on_graph_error(monkeypatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError("模拟图谱构建失败")
+
+    monkeypatch.setattr("app.agents.rag_agent.build_graph", boom)
     agent = create_agent("rag")
     product = await agent.run(AgentContext(request=make_request()))
 
     assert product.agent == "rag"
     assert product.data["mode"] == "fallback"
     assert product.data["slices"] == []
-    assert product.degraded  # 图谱未接入，按降级策略标记
+    assert product.degraded  # 图谱不可用，按降级策略标记
 
 
 # ---------- 总结 Agent ----------

@@ -91,7 +91,8 @@ def test_context_build_contains_file_and_isolation():
     assert "src/app.py" in messages[1]["content"]
     assert "return a - b" in messages[1]["content"]
     assert "【上下文摘要】" not in messages[1]["content"]
-    assert build_info == {"files": 1, "chars": build_info["chars"], "truncated": False}
+    assert build_info == {"files": 1, "chars": build_info["chars"], "truncated": False,
+                          "rag_slices": 0}
 
 
 def test_context_includes_summary_artifact():

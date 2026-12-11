@@ -36,6 +36,21 @@ pip install fastapi uvicorn pydantic pydantic-settings httpx
 uvicorn app.main:app --port 8000
 ```
 
+## 知识图谱与检索（C2-4）
+
+```
+app/context/
+├── graph.py      # CodeGraph：project→file→class→function 四级节点，contains/import/call/extends 边
+├── parser.py     # 轻量解析：Python ast 精确；Java / TS 正则启发式（其他语言仅文件节点）
+├── cache.py      # 磁盘 JSON 缓存：键 = 仓库标识 + 文件内容摘要（内容变化自动失效）
+└── retriever.py  # 调用链切片（依赖/影响面 BFS）+ 轻量 MCTS 关键路径 + 行预算裁剪
+```
+
+- `RagAgent` 构建/加载图谱并检索，切片经 `build_review_messages` 的「相关代码切片」段落注入评审提示词；
+- 构建/检索任何失败自动降级为「仅文件上下文」（`mode=fallback` + degraded，说明书 8.5）；
+- 缓存目录由 `GRAPH_CACHE_DIR` 配置（默认 `~/.crc/graphs`），版本或内容变化自动失效；
+- 当前图谱数据源为评审请求携带的文件内容（真实仓库拉取与全量建图待 C3-2）。
+
 ## 关键约定
 
 - 内部接口以 `shared/contracts/` 为准（第 5.4 节）；Pydantic 模型与 Schema 字段一一对应；

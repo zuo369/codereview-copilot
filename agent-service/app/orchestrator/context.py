@@ -1,9 +1,10 @@
-"""上下文构建（简版）：组装评审提示词。
+"""上下文构建：组装评审提示词。
 
 要点（对齐说明书 4.5.3 / 8.3）：
 - 提示词模板与用户代码内容用明确分隔标记隔离组装，防提示注入；
 - 字符预算裁剪：单文件内容 / diff 截断，总量控制；
-- 图谱切片、MCTS 检索与总结压缩在 C2-4 增强，当前为"仅文件上下文"轻量模式。
+- 图谱切片（C2-4）：消费 RAG Agent 的调用链检索产物，注入「相关代码切片」
+  段落引导评审关注跨文件调用关系（图谱不可用时自动省略）。
 """
 
 from ..schemas.review import ReviewCreateRequest
@@ -12,6 +13,9 @@ from ..schemas.review import ReviewCreateRequest
 MAX_FILE_CHARS = 6000
 MAX_DIFF_CHARS = 3000
 MAX_TOTAL_CHARS = 36000
+# 图谱切片：最多注入个数与单切片字符预算
+MAX_RAG_SLICES = 6
+MAX_SLICE_CHARS = 1500
 
 SYSTEM_PROMPT = """你是 CodeReview Copilot 的资深代码评审专家，采用 ReAct + CoT 方式工作：
 先分析代码变更意图与影响面，需要时调用工具查证，信息充分后输出结构化评审结论。
@@ -44,6 +48,40 @@ def _clip(text: str, limit: int) -> str:
     if len(text) <= limit:
         return text
     return text[:limit] + f"\n…（已截断，原长 {len(text)} 字符）"
+
+
+def _render_rag_slices(
+    request: ReviewCreateRequest,
+    artifacts: dict[str, dict] | None,
+) -> tuple[str, int]:
+    """渲染图谱检索切片段落（图谱不可用或降级时返回空串）。
+
+    @return (段落文本, 实际注入切片数)
+    """
+    rag = (artifacts or {}).get("rag") or {}
+    if rag.get("mode") != "graph" or not rag.get("slices"):
+        return "", 0
+
+    contents = {file.path: file.content.splitlines() for file in request.files}
+    blocks: list[str] = ["【相关代码切片】（知识图谱检索：调用链 + MCTS 关键路径）"]
+    injected = 0
+    for item in rag["slices"][:MAX_RAG_SLICES]:
+        lines = contents.get(item.get("path", ""))
+        if not lines:
+            continue
+        start = max(1, int(item.get("start_line", 1)))
+        end = min(len(lines), int(item.get("end_line", start)))
+        if end < start:
+            continue
+        snippet = _clip("\n".join(lines[start - 1:end]), MAX_SLICE_CHARS)
+        blocks.append(
+            f"### {item['path']}:{start}-{end}（{item.get('reason', '')}）\n"
+            f"```\n{snippet}\n```"
+        )
+        injected += 1
+    if injected == 0:
+        return "", 0
+    return "\n\n".join(blocks), injected
 
 
 def build_review_messages(
@@ -89,6 +127,12 @@ def build_review_messages(
         sections.append(section)
         total += len(section)
 
+    # 图谱检索切片（C2-4）：置于文件清单之后，引导跨文件调用关系分析
+    rag_section, rag_slices = _render_rag_slices(request, artifacts)
+    if rag_section:
+        sections.append(rag_section)
+        total += len(rag_section)
+
     user_content = (
         "<代码上下文>\n"
         + "\n\n".join(sections)
@@ -99,5 +143,6 @@ def build_review_messages(
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": user_content},
     ]
-    build_info = {"files": len(request.files), "chars": total, "truncated": truncated}
+    build_info = {"files": len(request.files), "chars": total, "truncated": truncated,
+                  "rag_slices": rag_slices}
     return messages, build_info
