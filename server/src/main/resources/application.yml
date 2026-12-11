@@ -1,0 +1,53 @@
+server:
+  port: ${SERVER_PORT:8081}
+  shutdown: graceful
+  servlet:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
+
+spring:
+  application:
+    name: codereview-server
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  jackson:
+    # 契约要求 ISO 8601：2026-12-10T14:30:00+08:00
+    time-zone: Asia/Shanghai
+    date-format: yyyy-MM-dd'T'HH:mm:ssXXX
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+  mvc:
+    # 错误统一走 GlobalExceptionHandler 的 {code, message, data}，不使用 RFC7807 格式
+    problemdetails:
+      enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+logging:
+  level:
+    root: INFO
+    cn.csu.crc: DEBUG
+  pattern:
+    # 日志行携带 X-Trace-Id，便于三端联调时串联
+    level: "%5p [%X{traceId:-}]"
+
+crc:
+  cors:
+    allowed-origin-patterns:
+      - http://localhost:*
+      - http://127.0.0.1:*
+  thread-pool:
+    review:
+      core-size: 4
+      max-size: 16
+      queue-capacity: 200
