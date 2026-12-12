@@ -1,12 +1,11 @@
-# CodeReview Copilot — 单机 Compose 部署骨架（C3-2，预留）
+# CodeReview Copilot — 单机 Compose 部署（C3-2）
 #
-# 现阶段无正式部署环境，本文件为预留骨架（架构说明书 1.x 范围约定与 3.x 部署选型）。
+# 镜像构建：agent-service/Dockerfile（Python 3.11）、server/Dockerfile（多阶段 Maven → JRE 17）。
 # 启用步骤：
-#   1) 补充 Dockerfile：agent-service/Dockerfile（Python 3.11）、server/Dockerfile（JDK 17）
-#      随 C2-1 / B2 工程交付，当前尚未创建；
+#   1) 先构建前端产物：cd clients/web && npm ci && npm run build；
 #   2) 复制 docker-compose.env.example 为 deploy/.env 并填写真实密钥（.env 不入库）；
-#   3) cd deploy && docker compose up -d --build
-#   4) 访问 http://localhost:8080（Nginx 统一入口）
+#   3) cd deploy && docker compose up -d --build；
+#   4) 访问 http://localhost:8080（Nginx 统一入口）。
 
 name: codereview-copilot
 
@@ -48,6 +47,13 @@ services:
       MODEL_DEFAULT: ${MODEL_DEFAULT:-ernie-5.1}
     expose:
       - "8000"
+    healthcheck:
+      # 带 INTERNAL_TOKEN 探测 /internal/v1/health（python:3.11-slim 自带 python）
+      test: ["CMD", "python", "-c", "import os,urllib.request; urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8000/internal/v1/health', headers={'X-Internal-Token': os.environ['INTERNAL_TOKEN']}), timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     depends_on:
       redis:
         condition: service_healthy
@@ -57,7 +63,10 @@ services:
     build: ../server
     environment:
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?请在 deploy/.env 中配置 INTERNAL_TOKEN}
+      JWT_SECRET: ${JWT_SECRET:?请在 deploy/.env 中配置 JWT_SECRET}
       AGENT_BASE_URL: http://agent:8000
+      # 部署形态默认接真实 Agent 服务（本地开发默认 mock，见 application.yml）
+      AGENT_MOCK: ${AGENT_MOCK:-false}
       SPRING_PROFILES_ACTIVE: prod
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${DB_NAME:-codereview}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
       SPRING_DATASOURCE_USERNAME: ${DB_USER:-crc}
