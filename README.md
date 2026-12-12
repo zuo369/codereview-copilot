@@ -40,23 +40,51 @@ codereview-copilot/
 
 | 工具 | 版本 |
 | --- | --- |
-| Node.js | 20 LTS |
-| JDK | 17 |
+| Node.js | 20+（Web 构建与联调在 26.15 实测） |
+| JDK | 17（后端与插件编译目标）；插件构建用 Gradle 8.7，`JAVA_HOME` 建议指向 JDK 21 |
 | Python | 3.11 |
 | MySQL | 8.0 |
-| Redis | 7 |
+| Redis | 7（可选，未启动时限流/缓存自动降级） |
 | Git | 2.40+ |
 
-### 本地启动顺序（各模块工程初始化后生效）
+### 本地启动顺序（三端联调实测流程）
 
+```powershell
+# 1) Agent 智能服务（8000）——mock 引擎不消耗模型 API
+cd agent-service
+python -m venv .venv
+.\.venv\Scripts\pip install -r requirements.txt
+$env:REVIEW_ENGINE = 'mock'
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8000
+
+# 2) 后端（8081）——本机 MySQL，首次启动自动建库；评审/扫描双通道走真实 Agent 客户端
+cd server
+$env:DB_USER = 'root'; $env:DB_PASSWORD = '<本机口令>'
+$env:AGENT_MOCK = 'false'; $env:CRC_SCAN_GATEWAY = 'agent'; $env:INTERNAL_TOKEN = 'dev-internal-token'
+.\mvnw.cmd spring-boot:run
+
+# 3) Web 控制台（5173，/api 默认代理到 8081，可用 VITE_API_BASE_URL 覆盖）
+cd clients/web
+npm ci
+npm run dev
+
+# 4) IDE 插件调试
+#    VS Code：clients/vscode 按 F5 启动调试宿主
+#    JetBrains：JAVA_HOME 指向 JDK 21 后 cd clients/jetbrains && .\gradlew.bat runIde
 ```
-1. 复制 .env.example 为 .env 并填写配置（.env 不入库）
-2. docker compose up -d mysql redis     # 或本地安装（deploy/）
-3. cd agent-service && uvicorn app.main:app --port 8000
-4. cd server && ./mvnw spring-boot:run  # 8081
-5. cd clients/web && npm run dev        # 5173
-6. VS Code 中 F5 启动插件调试宿主；JetBrains 使用 ./gradlew runIde
-```
+
+默认账号 `admin / admin123`（首次启动自动写入种子数据）。
+
+### 整合验证状态
+
+| 端 | 验证方式 | 结果（2026-12） |
+| --- | --- | --- |
+| agent-service | pytest 全量 | 86 passed |
+| server | Maven 全量测试（31 个测试类） | 165 passed |
+| JetBrains 插件 | `gradlew test` / `gradlew buildPlugin` | 13 用例全绿，产物 `codereview-copilot-jetbrains-0.1.0.zip` |
+| Web 控制台 | typecheck + build + 浏览器五页联调 | 登录 / 评审历史 / 扫描报告与详情 / 规则配置 / 用量统计全部通过，console 零错误 |
+
+联调链路与缺陷修复记录见 [三端联调记录](docs/联调记录.md)；容器化部署见 [deploy/README.md](deploy/README.md)。
 
 ### 端口约定
 
@@ -90,4 +118,5 @@ codereview-copilot/
 ## 文档
 
 - [项目架构说明书](docs/项目架构说明书.md)（总体架构、接口设计、模块任务清单、里程碑）
+- [三端联调记录](docs/联调记录.md)（联调环境、8 项链路验证、缺陷与修复）
 - [ADR 模板](docs/adr/000-template.md)（重要架构决策记录）

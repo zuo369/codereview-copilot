@@ -1,0 +1,66 @@
+name: clients-ci
+
+# 模块 A 前端工程 CI：VS Code 插件与 Web 控制台的 lint + build 门禁（架构说明书 6.3）
+
+on:
+  push:
+    paths:
+      - "clients/vscode/**"
+      - "clients/web/**"
+      - ".github/workflows/clients-ci.yml"
+  pull_request:
+    paths:
+      - "clients/vscode/**"
+      - "clients/web/**"
+      - ".github/workflows/clients-ci.yml"
+
+jobs:
+  vscode:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: clients/vscode
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: clients/vscode/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: clients/web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: clients/web/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build
+        run: npm run build

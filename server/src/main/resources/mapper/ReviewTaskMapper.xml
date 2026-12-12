@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.csu.crc.review.mapper.ReviewTaskMapper">
+
+    <sql id="columns">
+        id, user_id, repository_id, trigger_type, status, model_id,
+        prompt_tokens, completion_tokens, cost, duration_ms, created_at, finished_at
+    </sql>
+
+    <insert id="insert" parameterType="cn.csu.crc.review.domain.ReviewTask"
+            useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO review_task (user_id, repository_id, trigger_type, status, model_id)
+        VALUES (#{userId}, #{repositoryId}, #{triggerType}, #{status}, #{modelId})
+    </insert>
+
+    <select id="findById" resultType="cn.csu.crc.review.domain.ReviewTask">
+        SELECT <include refid="columns"/>
+        FROM review_task
+        WHERE id = #{id}
+    </select>
+
+    <update id="updateStatus">
+        UPDATE review_task
+        SET status = #{status}
+        WHERE id = #{id}
+    </update>
+
+    <update id="finish" parameterType="cn.csu.crc.review.domain.ReviewTask">
+        UPDATE review_task
+        SET status            = #{status},
+            model_id          = COALESCE(#{modelId}, model_id),
+            prompt_tokens     = COALESCE(#{promptTokens}, prompt_tokens),
+            completion_tokens = COALESCE(#{completionTokens}, completion_tokens),
+            cost              = COALESCE(#{cost}, cost),
+            duration_ms       = COALESCE(#{durationMs}, duration_ms),
+            finished_at       = CURRENT_TIMESTAMP(3)
+        WHERE id = #{id}
+    </update>
+
+    <select id="countByUser" resultType="long">
+        SELECT COUNT(*)
+        FROM review_task
+        WHERE user_id = #{userId}
+        <if test="status != null">
+            AND status = #{status}
+        </if>
+    </select>
+
+    <select id="findPageByUser" resultType="cn.csu.crc.review.domain.ReviewTask">
+        SELECT <include refid="columns"/>
+        FROM review_task
+        WHERE user_id = #{userId}
+        <if test="status != null">
+            AND status = #{status}
+        </if>
+        ORDER BY id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+</mapper>

@@ -1,0 +1,31 @@
+# LoRA 微调配置骨架（C2-6）——接入真实训练环境后按实验调整
+# 说明：training/README.md 有完整流程；数据集由 evaluation/build_dataset.py 产出
+
+# 开源基座模型（待实验确定；Qwen2.5-Coder 系列为候选）
+base_model: Qwen/Qwen2.5-Coder-7B-Instruct
+
+dataset:
+  # 划分产物目录（evaluation/build_dataset.py 默认输出位置）
+  dir: evaluation/datasets/splits
+  train_file: train.jsonl
+  val_file: val.jsonl
+
+lora:
+  r: 8                    # 低秩维度
+  alpha: 16               # 缩放系数（惯例 2r）
+  dropout: 0.05
+  target_modules:         # 注意力投影层（按基座架构调整）
+    - q_proj
+    - k_proj
+    - v_proj
+    - o_proj
+
+training:
+  epochs: 3
+  batch_size: 4
+  learning_rate: 2.0e-4
+  max_seq_length: 4096
+  gradient_accumulation: 8
+  warmup_ratio: 0.03
+  # LoRA 权重输出目录（*.safetensors 已被 .gitignore 忽略，不入库）
+  output_dir: training/outputs

@@ -3,7 +3,7 @@
 适用端点：
 
 - 对外：`GET /api/v1/reviews/{id}/stream`、`GET /api/v1/scans/{id}/stream`（后端 :8081）
-- 内部：`GET /internal/v1/reviews/{agentTaskId}/stream`（Agent 服务 :8000，仅后端消费）
+- 内部：`GET /internal/v1/reviews/{agentTaskId}/stream`、`GET /internal/v1/scans/{agentScanId}/stream`（Agent 服务 :8000，仅后端消费）
 
 事件流自任务开始推送，直到收到 `done` 或 `error` 后连接关闭。服务端每 15s 发送 `ping` 心跳保活。
 

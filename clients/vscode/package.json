@@ -1,0 +1,205 @@
+{
+  "name": "codereview-copilot-vscode",
+  "displayName": "CodeReview Copilot",
+  "description": "基于大模型的代码评审插件：选区评审、保存自检、项目扫描（CodeReview Copilot 模块 A）",
+  "version": "0.1.0",
+  "publisher": "csu-crc",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zuo369/codereview-copilot.git",
+    "directory": "clients/vscode"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Linters",
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "codeReviewCopilot.reviewSelection",
+        "title": "评审选区",
+        "category": "CodeReview Copilot",
+        "icon": "$(check)"
+      },
+      {
+        "command": "codeReviewCopilot.reviewFile",
+        "title": "评审当前文件",
+        "category": "CodeReview Copilot"
+      },
+      {
+        "command": "codeReviewCopilot.scanProject",
+        "title": "项目扫描",
+        "category": "CodeReview Copilot",
+        "icon": "$(search)"
+      },
+      {
+        "command": "codeReviewCopilot.login",
+        "title": "登录 / 配置令牌",
+        "category": "CodeReview Copilot"
+      },
+      {
+        "command": "codeReviewCopilot.logout",
+        "title": "登出并清除令牌",
+        "category": "CodeReview Copilot"
+      },
+      {
+        "command": "codeReviewCopilot.showResults",
+        "title": "显示评审结果面板",
+        "category": "CodeReview Copilot",
+        "icon": "$(list-unordered)"
+      },
+      {
+        "command": "codeReviewCopilot.clearDiagnostics",
+        "title": "清除评审标记",
+        "category": "CodeReview Copilot",
+        "icon": "$(clear-all)"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "codeReviewCopilot.reviewSelection",
+          "group": "navigation@1",
+          "when": "editorHasSelection"
+        },
+        {
+          "command": "codeReviewCopilot.reviewFile",
+          "group": "navigation@2"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "codeReviewCopilot.reviewFile",
+          "group": "navigation"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "codeReviewCopilot.scanProject",
+          "group": "navigation"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "codeReviewCopilot.clearDiagnostics",
+          "group": "navigation",
+          "when": "view == codeReviewCopilot.resultsView"
+        },
+        {
+          "command": "codeReviewCopilot.reviewFile",
+          "group": "navigation@1",
+          "when": "view == codeReviewCopilot.resultsView"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "codeReviewCopilot.reviewSelection",
+        "key": "ctrl+alt+r",
+        "mac": "cmd+alt+r",
+        "when": "editorHasSelection"
+      },
+      {
+        "command": "codeReviewCopilot.reviewFile",
+        "key": "ctrl+alt+f",
+        "mac": "cmd+alt+f",
+        "when": "editorTextFocus"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "codeReviewCopilot",
+          "title": "CodeReview Copilot",
+          "icon": "resources/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "codeReviewCopilot": [
+        {
+          "type": "webview",
+          "id": "codeReviewCopilot.resultsView",
+          "name": "评审结果"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "CodeReview Copilot",
+      "properties": {
+        "codeReviewCopilot.serverUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:8081",
+          "markdownDescription": "后端服务地址（不含路径后缀），如 `http://127.0.0.1:8081`。"
+        },
+        "codeReviewCopilot.repositoryId": {
+          "type": "integer",
+          "default": 0,
+          "description": "当前工作区在后端登记的仓库 ID；0 表示未登记（评审请求仍会携带分支与 commit）。"
+        },
+        "codeReviewCopilot.severityThreshold": {
+          "type": "string",
+          "enum": [
+            "BLOCKER",
+            "MAJOR",
+            "MINOR",
+            "INFO"
+          ],
+          "default": "INFO",
+          "description": "仅回传不低于该级别的问题：BLOCKER > MAJOR > MINOR > INFO。"
+        },
+        "codeReviewCopilot.saveReviewEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "保存文件后自动对变更片段发起静默评审。"
+        },
+        "codeReviewCopilot.saveReviewDebounceMs": {
+          "type": "integer",
+          "default": 3000,
+          "minimum": 500,
+          "description": "保存自检防抖时间（毫秒），默认 3s。"
+        },
+        "codeReviewCopilot.uploadMode": {
+          "type": "string",
+          "enum": [
+            "full",
+            "diff-only"
+          ],
+          "default": "full",
+          "description": "代码上传策略：full=上传文件全文；diff-only=仅上传变更片段（隐私优先，评审上下文会减少）。"
+        },
+        "codeReviewCopilot.mockMode": {
+          "type": "boolean",
+          "default": false,
+          "description": "联调前本地自测：启用后不访问后端，使用内置 mock 流式数据。"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && node esbuild.config.mjs",
+    "lint": "eslint src",
+    "format": "prettier --write src",
+    "watch": "node esbuild.config.mjs --watch",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.2.0",
+    "esbuild": "^0.24.0",
+    "eslint": "^9.15.0",
+    "prettier": "^3.3.0",
+    "typescript": "^5.6.0",
+    "typescript-eslint": "^8.15.0"
+  }
+}
