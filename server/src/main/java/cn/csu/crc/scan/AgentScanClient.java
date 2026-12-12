@@ -3,6 +3,7 @@ package cn.csu.crc.scan;
 import cn.csu.crc.gateway.model.AgentFinding;
 import cn.csu.crc.scan.model.ScanCreateRequest;
 import cn.csu.crc.scan.model.ScanStageEvent;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -69,8 +70,11 @@ public class AgentScanClient implements ScanGateway {
                         .version(HttpClient.Version.HTTP_1_1)
                         .connectTimeout(Duration.ofSeconds(5))
                         .build(),
-                new ObjectMapper().configure(
-                        DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false));
+                // NON_NULL：未指定 branch 等可空字段不序列化 null，避免 Agent 端 Pydantic
+                // 对显式 null 严格校验拒绝（缺省时由 Agent 端默认值兜底）
+                new ObjectMapper()
+                        .setSerializationInclusion(JsonInclude.Include.NON_NULL)
+                        .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false));
     }
 
     AgentScanClient(String baseUrl, String internalToken, HttpClient httpClient, ObjectMapper objectMapper) {

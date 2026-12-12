@@ -5,6 +5,7 @@ import cn.csu.crc.gateway.model.AgentFinding;
 import cn.csu.crc.gateway.model.AgentReviewRequest;
 import cn.csu.crc.gateway.model.AgentReviewResult;
 import cn.csu.crc.gateway.model.AgentStageEvent;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -82,8 +83,12 @@ public class AgentClient implements AgentGateway {
                         .version(HttpClient.Version.HTTP_1_1)
                         .connectTimeout(Duration.ofSeconds(5))
                         .build(),
-                new ObjectMapper().configure(
-                        DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false));
+                // NON_NULL：可空字段（options.severityThreshold、selection、diff 等）不序列化 null，
+                // 否则 Agent 端 Pydantic 会对显式 null 做严格校验而拒绝（契约中这些字段可选，
+                // 缺省时由 Agent 端默认值兜底）
+                new ObjectMapper()
+                        .setSerializationInclusion(JsonInclude.Include.NON_NULL)
+                        .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false));
     }
 
     AgentClient(String baseUrl, String internalToken, HttpClient httpClient, ObjectMapper objectMapper) {

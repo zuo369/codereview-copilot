@@ -45,8 +45,9 @@ class ScanControllerTest {
                         .contentType("application/json")
                         .content("{\"repositoryUrl\":\"https://example.com/repo.git\"}"))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.scanId").isNotEmpty())
-                .andExpect(jsonPath("$.streamUrl").value(org.hamcrest.Matchers.matchesPattern(
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.scanId").isNotEmpty())
+                .andExpect(jsonPath("$.data.streamUrl").value(org.hamcrest.Matchers.matchesPattern(
                         "^/api/v1/scans/[0-9a-f]+/stream$")));
     }
 
@@ -57,7 +58,7 @@ class ScanControllerTest {
                         .contentType("application/json")
                         .content("{\"repositoryUrl\":\"https://example.com/repo.git\",\"mode\":\"full\"}"))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.scanId").isNotEmpty());
+                .andExpect(jsonPath("$.data.scanId").isNotEmpty());
     }
 
     @Test
@@ -75,10 +76,10 @@ class ScanControllerTest {
 
         mockMvc.perform(get("/api/v1/scans?page=1&pageSize=1"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.total").value(2))
-                .andExpect(jsonPath("$.page").value(1))
-                .andExpect(jsonPath("$.pageSize").value(1))
-                .andExpect(jsonPath("$.list.length()").value(1));
+                .andExpect(jsonPath("$.data.total").value(2))
+                .andExpect(jsonPath("$.data.page").value(1))
+                .andExpect(jsonPath("$.data.pageSize").value(1))
+                .andExpect(jsonPath("$.data.list.length()").value(1));
     }
 
     @Test
@@ -97,7 +98,8 @@ class ScanControllerTest {
                         .contentType("application/json")
                         .content("{\"branch\":\"main\"}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value(2001));
+                // 请求体反序列化失败（统一响应体后与后端全局处理对齐）
+                .andExpect(jsonPath("$.code").value(2003));
     }
 
     @Test
@@ -115,17 +117,17 @@ class ScanControllerTest {
                 .andExpect(status().isCreated())
                 .andReturn();
         String scanId = new ObjectMapper()
-                .readTree(created.getResponse().getContentAsString()).get("scanId").asText();
+                .readTree(created.getResponse().getContentAsString()).path("data").path("scanId").asText();
 
         // 等待 mock 时间线走完（5 × 30ms，留足余量）
         Thread.sleep(600);
 
         mockMvc.perform(get("/api/v1/scans/" + scanId))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("DONE"))
-                .andExpect(jsonPath("$.progress").value(100))
-                .andExpect(jsonPath("$.report.findings.length()").value(4))
-                .andExpect(jsonPath("$.report.bySeverity.BLOCKER").value(1));
+                .andExpect(jsonPath("$.data.status").value("DONE"))
+                .andExpect(jsonPath("$.data.progress").value(100))
+                .andExpect(jsonPath("$.data.report.findings.length()").value(4))
+                .andExpect(jsonPath("$.data.report.bySeverity.BLOCKER").value(1));
     }
 
     @Test
@@ -136,7 +138,7 @@ class ScanControllerTest {
                 .andExpect(status().isCreated())
                 .andReturn();
         String scanId = new ObjectMapper()
-                .readTree(created.getResponse().getContentAsString()).get("scanId").asText();
+                .readTree(created.getResponse().getContentAsString()).path("data").path("scanId").asText();
 
         MvcResult stream = mockMvc.perform(get("/api/v1/scans/" + scanId + "/stream"))
                 .andExpect(request().asyncStarted())

@@ -1,5 +1,7 @@
 package cn.csu.crc.scan;
 
+import cn.csu.crc.common.api.ApiResponse;
+import cn.csu.crc.common.error.ErrorCode;
 import cn.csu.crc.scan.model.ScanCreateRequest;
 import cn.csu.crc.scan.model.ScanPageView;
 import cn.csu.crc.scan.model.ScanReport;
@@ -34,9 +36,8 @@ import java.util.Map;
  *       （事件与评审一致：stage / done / error，均携带扫描报告）。</li>
  * </ul>
  *
- * <p>骨架阶段直接返回业务 JSON；统一响应体 {@code {code, message, data}} 待模块 B 的
- * common 包就绪后经全局包装接入（README 约定）。错误码：3001 任务不存在、2xxx 参数、
- * 5xxx 系统 —— 与契约分段一致。
+ * <p>响应统一为 {@code {code, message, data}}（模块 B common 包就绪后接入，C3-3 联调完成）。
+ * 错误码：3001 任务不存在、2xxx 参数、5xxx 系统 —— 与契约分段一致。
  */
 @RestController
 @RequestMapping("/api/v1/scans")
@@ -55,22 +56,22 @@ public class ScanController {
     }
 
     @PostMapping
-    public ResponseEntity<Map<String, Object>> createScan(@RequestBody ScanCreateRequest request) {
+    public ResponseEntity<ApiResponse<Map<String, Object>>> createScan(@RequestBody ScanCreateRequest request) {
         ScanTaskView view = scanService.createScan(request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(Map.of(
                 "scanId", view.scanId(),
-                "streamUrl", "/api/v1/scans/" + view.scanId() + "/stream"));
+                "streamUrl", "/api/v1/scans/" + view.scanId() + "/stream")));
     }
 
     @GetMapping
-    public ScanPageView listScans(@RequestParam(name = "page", defaultValue = "1") int page,
-                                  @RequestParam(name = "pageSize", defaultValue = "20") int pageSize) {
-        return scanService.listScans(page, pageSize);
+    public ApiResponse<ScanPageView> listScans(@RequestParam(name = "page", defaultValue = "1") int page,
+                                               @RequestParam(name = "pageSize", defaultValue = "20") int pageSize) {
+        return ApiResponse.ok(scanService.listScans(page, pageSize));
     }
 
     @GetMapping("/{scanId}")
-    public ScanTaskView getTask(@PathVariable String scanId) {
-        return scanService.getTask(scanId);
+    public ApiResponse<ScanTaskView> getTask(@PathVariable String scanId) {
+        return ApiResponse.ok(scanService.getTask(scanId));
     }
 
     @GetMapping(path = "/{scanId}/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -99,22 +100,23 @@ public class ScanController {
     }
 
     @ExceptionHandler(ScanNotFoundException.class)
-    public ResponseEntity<Map<String, Object>> handleNotFound(ScanNotFoundException e) {
+    public ResponseEntity<ApiResponse<Void>> handleNotFound(ScanNotFoundException e) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .body(Map.of("code", ScanNotFoundException.CODE, "message", e.getMessage()));
+                .body(ApiResponse.fail(ErrorCode.TASK_NOT_FOUND, e.getMessage()));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<Map<String, Object>> handleBadRequest(IllegalArgumentException e) {
+    public ResponseEntity<ApiResponse<Void>> handleBadRequest(IllegalArgumentException e) {
         return ResponseEntity.badRequest()
-                .body(Map.of("code", 2001, "message", e.getMessage()));
+                .body(ApiResponse.fail(ErrorCode.PARAM_INVALID, e.getMessage()));
     }
 
     /** 请求体反序列化失败（如缺少 repositoryUrl 时 Jackson 包装的非法参数）。 */
     @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<Map<String, Object>> handleUnreadable(HttpMessageNotReadableException e) {
+    public ResponseEntity<ApiResponse<Void>> handleUnreadable(HttpMessageNotReadableException e) {
         return ResponseEntity.badRequest()
-                .body(Map.of("code", 2001, "message", "请求体不合法：" + e.getMostSpecificCause().getMessage()));
+                .body(ApiResponse.fail(ErrorCode.BODY_UNREADABLE,
+                        "请求体不合法：" + e.getMostSpecificCause().getMessage()));
     }
 
     private void send(SseEmitter emitter, String eventName, Object payload) {

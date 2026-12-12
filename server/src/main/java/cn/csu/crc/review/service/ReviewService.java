@@ -541,13 +541,14 @@ public class ReviewService {
                                                 List<Long> ruleIds,
                                                 Long repositoryId,
                                                 String severityThreshold) {
-        AgentReviewRequest.Repository repo = null;
-        if (request.repository() != null) {
-            repo = new AgentReviewRequest.Repository(
-                    repositoryId != null ? repositoryId : 0L,
-                    request.repository().branch(),
-                    request.repository().commit());
-        }
+        // 契约要求 repository 必填（id/branch/commit 均为 required）：未关联仓库时用占位 id=0，
+        // branch/commit 缺省用空串（契约类型为 string）；Agent 端 rag/summary 等依赖 repository.id
+        String branch = request.repository() != null && request.repository().branch() != null
+                ? request.repository().branch() : "";
+        String commit = request.repository() != null && request.repository().commit() != null
+                ? request.repository().commit() : "";
+        AgentReviewRequest.Repository repo = new AgentReviewRequest.Repository(
+                repositoryId != null ? repositoryId : 0L, branch, commit);
         List<AgentReviewRequest.FileContext> files = request.files().stream()
                 .map(f -> new AgentReviewRequest.FileContext(
                         f.path(), f.languageId(), f.content(),

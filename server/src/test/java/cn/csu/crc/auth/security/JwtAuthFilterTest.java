@@ -148,6 +148,11 @@ class JwtAuthFilterTest {
         mockMvc.perform(get("/secure/stream").param("access_token", token))
                 .andExpect(status().isOk())
                 .andExpect(content().string("1:JWT:alice"));
+
+        // 兼容 A 端 useSse 的 ?token= 参数名（联调 C3-3）
+        mockMvc.perform(get("/secure/stream").param("token", token))
+                .andExpect(status().isOk())
+                .andExpect(content().string("1:JWT:alice"));
     }
 
     @Test

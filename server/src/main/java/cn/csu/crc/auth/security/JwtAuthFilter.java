@@ -84,6 +84,10 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         }
         if (request.getRequestURI().endsWith("/stream")) {
             String queryToken = request.getParameter("access_token");
+            if (queryToken == null || queryToken.isBlank()) {
+                // 兼容 A 端 useSse 现有实现（?token=），不影响本端 ?access_token= 约定
+                queryToken = request.getParameter("token");
+            }
             if (queryToken != null && !queryToken.isBlank()) {
                 return queryToken.trim();
             }
