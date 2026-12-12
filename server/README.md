@@ -111,11 +111,26 @@ server/src/main/java/cn/csu/crc/
 
 **测试**：22 个新增用例——`RuleServiceTest`（默认值/重名 2001/归属 2004/选择性更新/生效规则解析）、`RuleControllerTest`（契约形状/校验 2001/未认证 1001）、`RuleFlowIntegrationTest`（登录→创建→重名→更新→列表→删除→越权隔离全链路，H2 + 中文 UTF-8 往返）。
 
+## B2-6 usage 模块完成情况
+
+**接口**（契约见架构说明书 5.2 节「规则与用量」；需认证，按用户隔离）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/v1/usage/summary?from=&to=` | 用量与费用聚合；`from`/`to` 为 ISO 日期，缺省取最近 30 天（`to`=今天、`from`=to-29） |
+
+**响应形状**：`{ from, to, totals: { requests, tokens, cost }, daily: [{ date, requests, tokens, cost }] }`；`daily` 日期升序且不补零（无数据的日期不返回），`totals.cost` 固定 4 位小数（对齐 `DECIMAL(10,4)`）。
+
+- **上报入口** `UsageService.recordUsage(userId, date, requests, tokens, cost)`：供 gateway 在每次模型调用后累加；并发安全依赖 `usage_daily` 唯一键 `uk_usage_daily_user_date` 与 `ON DUPLICATE KEY UPDATE`；`date` 缺省今天、`cost` 缺省 0，任一指标为负返回 2001。
+- **区间校验**：`from > to` 返回 2001；单次区间超过 366 天返回 2001（防全量扫描）。日期格式错误（如 `2026-13-99`）由全局异常处理新增的 `MethodArgumentTypeMismatchException` 分支统一返回 2001。
+
+**测试**：16 个新增用例——`UsageServiceTest`（默认区间、366 天限制、汇总与 4 位小数、上报默认值与负数 2001）、`UsageControllerTest`（契约形状、日期参数透传、格式错误 2001）、`UsageFlowIntegrationTest`（上报累加→聚合→稀疏日→区间校验→跨用户隔离全链路，H2 验证 upsert）。
+
 ## 启动与自测
 
 ```bash
 cd server
-./mvnw test                  # 单元测试（当前 70 个用例，H2，无需 MySQL）
+./mvnw test                  # 单元测试（当前 86 个用例，H2，无需 MySQL）
 ./mvnw spring-boot:run       # 端口 8081，需本地 MySQL（或设 SPRING_SQL_INIT_MODE=never）
                              # 健康检查 http://127.0.0.1:8081/actuator/health
 ./mvnw package               # 产出 target/codereview-server.jar

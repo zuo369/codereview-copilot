@@ -13,6 +13,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.stream.Collectors;
@@ -65,6 +66,14 @@ public class GlobalExceptionHandler {
         String detail = e.getParameterName() + " 不能为空";
         log.warn("缺少必要参数 {}", e.getParameterName());
         return build(ErrorCode.PARAM_MISSING, detail);
+    }
+
+    /** 查询参数类型不匹配（如日期格式错误）：按参数错误 2001 返回，而非兜底 5000。 */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiResponse<Void>> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
+        String detail = e.getName() + " 参数格式不正确";
+        log.warn("参数类型不匹配 {}={}", e.getName(), e.getValue());
+        return build(ErrorCode.PARAM_INVALID, detail);
     }
 
     /** 请求体无法解析（JSON 格式错误、字段类型不匹配）。 */
