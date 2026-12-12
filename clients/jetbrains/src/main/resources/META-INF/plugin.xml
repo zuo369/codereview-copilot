@@ -1,0 +1,54 @@
+<idea-plugin>
+    <id>cn.csu.crc.jetbrains</id>
+    <name>CodeReview Copilot</name>
+    <vendor>CSU CRC</vendor>
+    <description><![CDATA[
+        CodeReview Copilot 评审插件：评审选区 / 当前文件 / 项目扫描，事件流实时进度，
+        结果在右侧窗口与编辑器高亮中展示。<br/>
+        需在 <b>Settings &gt; Tools &gt; CodeReview Copilot</b> 中配置服务地址与设备令牌。
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.lang</depends>
+
+    <idea-version since-build="233"/>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <applicationConfigurable parentId="tools"
+                                 instance="cn.csu.crc.jetbrains.settings.TokenSettingsConfigurable"
+                                 id="cn.csu.crc.jetbrains.settings"
+                                 displayName="CodeReview Copilot"/>
+        <toolWindow id="CodeReview Copilot"
+                    anchor="right"
+                    factoryClass="cn.csu.crc.jetbrains.toolwindow.ReviewToolWindowFactory"/>
+        <notificationGroup id="CodeReview Copilot" displayType="BALLOON"/>
+        <localInspection shortName="CodeReviewCopilot"
+                         displayName="CodeReview Copilot 评审意见"
+                         groupName="CodeReview Copilot"
+                         enabledByDefault="true"
+                         level="WARNING"
+                         implementationClass="cn.csu.crc.jetbrains.inspection.CodeReviewInspection"/>
+    </extensions>
+
+    <actions>
+        <action id="CodeReviewCopilot.ReviewSelection"
+                class="cn.csu.crc.jetbrains.action.ReviewSelectionAction"
+                text="评审选区（CodeReview Copilot）"
+                description="将选中代码提交 CodeReview Copilot 评审">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+        </action>
+        <action id="CodeReviewCopilot.ReviewFile"
+                class="cn.csu.crc.jetbrains.action.ReviewCurrentFileAction"
+                text="评审当前文件（CodeReview Copilot）"
+                description="将当前文件提交 CodeReview Copilot 评审">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
+        </action>
+        <action id="CodeReviewCopilot.ScanProject"
+                class="cn.csu.crc.jetbrains.action.ScanProjectAction"
+                text="项目扫描评审（CodeReview Copilot）"
+                description="采集项目源码批量提交 CodeReview Copilot 评审">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+        </action>
+    </actions>
+</idea-plugin>
