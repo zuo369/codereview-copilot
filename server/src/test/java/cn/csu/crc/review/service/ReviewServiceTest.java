@@ -199,6 +199,8 @@ class ReviewServiceTest {
         when(taskMapper.countByUser(7L, ReviewStatus.DONE)).thenReturn(1L);
         when(taskMapper.findPageByUser(7L, ReviewStatus.DONE, 20, 20))
                 .thenReturn(List.of(task(100L, 7L, ReviewStatus.DONE)));
+        // 列表"发现"列：逐行统计 findings 数（Mock 默认返回 0，需显式打桩验证）
+        when(findingMapper.countByTaskId(any())).thenReturn(2L);
 
         var page = service.list(7L, "done", 2, 20);
 
@@ -206,6 +208,7 @@ class ReviewServiceTest {
         assertThat(page.page()).isEqualTo(2);
         assertThat(page.items()).hasSize(1);
         assertThat(page.items().get(0).status()).isEqualTo("DONE");
+        assertThat(page.items().get(0).findingsCount()).isEqualTo(2);
     }
 
     @Test

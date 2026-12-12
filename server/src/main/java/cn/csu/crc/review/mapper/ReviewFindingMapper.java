@@ -17,4 +17,7 @@ public interface ReviewFindingMapper {
 
     /** 查询任务的评审意见，按文件与行号排序，供结果回显。 */
     List<ReviewFinding> findByTaskId(@Param("taskId") Long taskId);
+
+    /** 统计任务的评审意见数（历史列表"发现"列） */
+    long countByTaskId(@Param("taskId") Long taskId);
 }

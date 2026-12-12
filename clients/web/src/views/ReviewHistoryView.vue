@@ -10,9 +10,9 @@
       <el-form-item label="状态">
         <el-select v-model="filters.status" placeholder="全部" clearable style="width: 140px" @change="reload">
           <el-option label="已完成" value="DONE" />
-          <el-option label="进行中" value="RUNNING" />
-          <el-option label="排队中" value="PENDING" />
-          <el-option label="失败" value="FAILED" />
+          <el-option label="失败" value="ERROR" />
+          <el-option label="失败（扫描）" value="FAILED" />
+          <el-option label="排队中" value="QUEUED" />
         </el-select>
       </el-form-item>
       <el-form-item>
@@ -37,13 +37,15 @@
       </el-table-column>
       <el-table-column label="发现" width="90">
         <template #default="{ row }">
-          <span v-if="row.status === 'DONE'">{{ row.findings?.length ?? row.summary ?? '-' }}</span>
+          <span v-if="row.findingsCount != null || row.findings?.length || row.status === 'DONE'">
+            {{ row.findingsCount ?? row.findings?.length ?? 0 }}
+          </span>
           <span v-else>-</span>
         </template>
       </el-table-column>
       <el-table-column label="费用" width="90">
         <template #default="{ row }">
-          <span v-if="row.usage">¥{{ row.usage.cost?.toFixed(2) }}</span>
+          <span v-if="row.cost != null || row.usage">¥{{ (row.cost ?? row.usage?.cost ?? 0).toFixed(2) }}</span>
           <span v-else>-</span>
         </template>
       </el-table-column>
@@ -75,9 +77,9 @@
           <el-descriptions :column="2" border size="small" class="detail-meta">
             <el-descriptions-item label="触发方式">{{ triggerLabel(detail.trigger) }}</el-descriptions-item>
             <el-descriptions-item label="状态">{{ statusLabel(detail.status) }}</el-descriptions-item>
-            <el-descriptions-item label="文件" :span="2">{{ detail.filePath }}</el-descriptions-item>
-            <el-descriptions-item label="分支">{{ detail.branch }}</el-descriptions-item>
-            <el-descriptions-item label="commit">{{ detail.commit }}</el-descriptions-item>
+            <el-descriptions-item label="文件" :span="2">{{ detail.filePath ?? detail.findings?.[0]?.filePath ?? '-' }}</el-descriptions-item>
+            <el-descriptions-item label="分支">{{ detail.branch ?? '-' }}</el-descriptions-item>
+            <el-descriptions-item label="commit">{{ detail.commit ?? '-' }}</el-descriptions-item>
             <el-descriptions-item label="模型">{{ detail.modelId ?? '-' }}</el-descriptions-item>
             <el-descriptions-item label="耗时">{{ detail.usage?.durationMs ? `${(detail.usage.durationMs / 1000).toFixed(1)}s` : '-' }}</el-descriptions-item>
           </el-descriptions>
@@ -128,7 +130,19 @@ const detailLoading = ref(false);
 const detail = ref<ReviewTask | null>(null);
 
 function statusLabel(status: string): string {
-  const map: Record<string, string> = { DONE: '已完成', PENDING: '排队中', RUNNING: '进行中', FAILED: '失败' };
+  // 与后端 ReviewStatus 枚举全量对齐（B 端状态机：QUEUED→…→DONE/ERROR，扫描终态 FAILED）
+  const map: Record<string, string> = {
+    QUEUED: '排队中',
+    CONTEXT_BUILD: '构建上下文',
+    RAG_RETRIEVE: '检索知识',
+    AGENT_REASONING: '模型推理',
+    REVIEW_GENERATE: '生成报告',
+    ANALYZING: '分析中',
+    REPORTING: '生成报告',
+    DONE: '已完成',
+    ERROR: '失败',
+    FAILED: '失败',
+  };
   return map[status] ?? status;
 }
 
@@ -138,9 +152,15 @@ function triggerLabel(trigger: ReviewTrigger): string {
 
 function statusTagType(status: string): 'success' | 'warning' | 'primary' | 'danger' | 'info' {
   const map: Record<string, 'success' | 'warning' | 'primary' | 'danger' | 'info'> = {
+    QUEUED: 'info',
+    CONTEXT_BUILD: 'primary',
+    RAG_RETRIEVE: 'primary',
+    AGENT_REASONING: 'warning',
+    REVIEW_GENERATE: 'warning',
+    ANALYZING: 'warning',
+    REPORTING: 'warning',
     DONE: 'success',
-    PENDING: 'info',
-    RUNNING: 'warning',
+    ERROR: 'danger',
     FAILED: 'danger',
   };
   return map[status] ?? 'info';

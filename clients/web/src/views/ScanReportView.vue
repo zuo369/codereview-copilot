@@ -2,6 +2,12 @@
   <div class="page-card">
     <!-- 工具栏：发起扫描（A2-4） -->
     <div class="toolbar">
+      <el-input
+        v-model="repoUrl"
+        placeholder="仓库地址，如 https://github.com/owner/repo.git"
+        style="width: 340px"
+        clearable
+      />
       <el-radio-group v-model="scanMode" size="default">
         <el-radio-button value="incremental">增量扫描</el-radio-button>
         <el-radio-button value="full">全量扫描</el-radio-button>
@@ -63,6 +69,7 @@ const router = useRouter();
 const loading = ref(false);
 const creating = ref(false);
 const scanMode = ref<'incremental' | 'full'>('incremental');
+const repoUrl = ref('');
 const list = ref<ScanTask[]>([]);
 
 let timer: ReturnType<typeof setInterval> | undefined;
@@ -101,10 +108,16 @@ async function load() {
 
 /** 发起扫描（A2-4）：POST /api/v1/scans → 跳转详情页查看实时进度 */
 async function createScan() {
+  // 后端契约（C 端 ScanCreateRequest）：repositoryUrl 必填，branch 缺省 main，mode 忽略大小写
+  if (!repoUrl.value.trim()) {
+    ElMessage.warning('请先填写仓库地址');
+    return;
+  }
   creating.value = true;
   try {
-    const res = await http.post<ApiResponse<{ scanId: number }>>('/api/v1/scans', {
-      repository: { id: 1, branch: 'main' },
+    const res = await http.post<ApiResponse<{ scanId: number | string }>>('/api/v1/scans', {
+      repositoryUrl: repoUrl.value.trim(),
+      branch: 'main',
       mode: scanMode.value,
     });
     const { scanId } = unwrap(res);

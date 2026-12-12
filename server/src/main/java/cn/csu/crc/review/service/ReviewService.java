@@ -177,7 +177,10 @@ public class ReviewService {
         }
         long total = taskMapper.countByUser(userId, filter);
         List<ReviewTask> rows = taskMapper.findPageByUser(userId, filter, (page - 1) * pageSize, pageSize);
-        return new PageResponse<>(rows.stream().map(ReviewListItem::from).toList(), total, page, pageSize);
+        // 列表页"发现"列：按任务统计 findings 数量（分页最多 100 行，逐行轻量 count）
+        return new PageResponse<>(rows.stream()
+                .map(row -> ReviewListItem.from(row, findingMapper.countByTaskId(row.getId())))
+                .toList(), total, page, pageSize);
     }
 
     // ------------------------------------------------------------------ SSE

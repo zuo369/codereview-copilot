@@ -1,6 +1,6 @@
 import axios, { type AxiosAdapter, type AxiosResponse } from 'axios';
 import { ElMessage } from 'element-plus';
-import type { ApiResponse } from '@/types/contracts';
+import type { ApiResponse, PageResult } from '@/types/contracts';
 
 export const isMockMode = (): boolean => import.meta.env.VITE_USE_MOCK === 'true';
 
@@ -60,6 +60,22 @@ http.interceptors.response.use(
 /** 解包统一响应体，返回 data */
 export function unwrap<T>(response: AxiosResponse<ApiResponse<T>>): T {
   return response.data.data as T;
+}
+
+/** 分页响应归一：后端 PageResult 用 items（B 端契约），前端视图统一消费 list；
+ *  兼容原始数组与已归一对象（mock） */
+export function toPageResult<T>(data: unknown): PageResult<T> {
+  if (Array.isArray(data)) {
+    return { list: data as T[], total: data.length, page: 1, pageSize: data.length };
+  }
+  const page = (data ?? {}) as Partial<PageResult<T>> & { items?: T[] };
+  const list = page.list ?? page.items ?? [];
+  return {
+    list,
+    total: page.total ?? list.length,
+    page: page.page ?? 1,
+    pageSize: page.pageSize ?? list.length,
+  };
 }
 
 // ---------------------------------------------------------------------------

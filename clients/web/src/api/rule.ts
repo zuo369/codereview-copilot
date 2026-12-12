@@ -1,4 +1,4 @@
-import http, { unwrap } from './http';
+import http, { toPageResult, unwrap } from './http';
 import type { ApiResponse, PageResult, ReviewRule } from '@/types/contracts';
 
 /** 规则列表（A2-5） */
@@ -6,11 +6,7 @@ export async function fetchRules(): Promise<PageResult<ReviewRule>> {
   const res = await http.get<ApiResponse<PageResult<ReviewRule> | ReviewRule[]>>('/api/v1/rules', {
     params: { page: 1, pageSize: 100 },
   });
-  const data = unwrap(res) as PageResult<ReviewRule>;
-  if (Array.isArray(data)) {
-    return { list: data, total: data.length, page: 1, pageSize: data.length };
-  }
-  return data;
+  return toPageResult<ReviewRule>(unwrap(res));
 }
 
 /** 新建规则 */

@@ -7,7 +7,7 @@ import java.time.LocalDateTime;
 import java.util.Locale;
 
 /**
- * 历史列表条目（{@code GET /api/v1/reviews}），不含 findings 明细。
+ * 历史列表条目（{@code GET /api/v1/reviews}），不含 findings 明细，仅含发现数。
  */
 public record ReviewListItem(
         long id,
@@ -18,11 +18,12 @@ public record ReviewListItem(
         long promptTokens,
         long completionTokens,
         BigDecimal cost,
+        long findingsCount,
         Long durationMs,
         LocalDateTime createdAt,
         LocalDateTime finishedAt) {
 
-    public static ReviewListItem from(ReviewTask task) {
+    public static ReviewListItem from(ReviewTask task, long findingsCount) {
         return new ReviewListItem(
                 task.getId(),
                 task.getStatus() != null ? task.getStatus().name() : null,
@@ -32,6 +33,7 @@ public record ReviewListItem(
                 task.getPromptTokens() != null ? task.getPromptTokens() : 0,
                 task.getCompletionTokens() != null ? task.getCompletionTokens() : 0,
                 task.getCost() != null ? task.getCost() : BigDecimal.ZERO,
+                findingsCount,
                 task.getDurationMs(),
                 task.getCreatedAt(),
                 task.getFinishedAt());

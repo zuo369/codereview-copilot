@@ -103,7 +103,8 @@ import {
 
 const route = useRoute();
 const router = useRouter();
-const scanId = Number(route.params.id);
+// 后端扫描任务 ID 为 32 位十六进制字符串（不同步转数字，否则 Number() 会产生 NaN）
+const scanId = String(route.params.id ?? '');
 
 const scan = ref<ScanTask | null>(null);
 const findings = ref<Finding[]>([]);

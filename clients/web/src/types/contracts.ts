@@ -63,13 +63,17 @@ export interface ReviewTask {
   findings?: Finding[];
   summary?: string;
   usage?: Usage;
+  /** 列表接口（B 端 ReviewListItem）的扁平字段：费用与发现数 */
+  cost?: number;
+  findingsCount?: number;
   createdAt?: string;
   finishedAt?: string;
 }
 
 /** 扫描任务 */
 export interface ScanTask {
-  id: number;
+  /** 列表/详情路由参数：后端为 32 位十六进制字符串（兼容旧数值 mock） */
+  id: number | string;
   repositoryId?: number;
   branch?: string;
   mode?: 'incremental' | 'full';

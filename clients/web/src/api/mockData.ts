@@ -199,7 +199,13 @@ const mockAdapter: AxiosAdapter = async (config) => {
     if (!body.username || !body.password) {
       return respond(config, fail(2001, '用户名或密码不能为空'));
     }
-    return respond(config, ok({ token: MOCK_TOKEN, username: body.username }));
+    // 与后端真实响应体对齐（accessToken/tokenType/expiresInSeconds/user，B 端契约）
+    return respond(config, ok({
+      accessToken: MOCK_TOKEN,
+      tokenType: 'Bearer',
+      expiresInSeconds: 43200,
+      user: { id: 1, username: body.username, email: 'mock@example.com' },
+    }));
   }
 
   // ---- 规则 CRUD（A2-5）----

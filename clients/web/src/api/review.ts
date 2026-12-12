@@ -1,4 +1,4 @@
-import http, { unwrap } from './http';
+import http, { toPageResult, unwrap } from './http';
 import type { ApiResponse, PageResult, ReviewTask, ReviewTrigger } from '@/types/contracts';
 
 export interface ReviewHistoryQuery {
@@ -25,7 +25,7 @@ export async function fetchReviewHistory(query: ReviewHistoryQuery): Promise<Pag
     params.repositoryId = query.repositoryId;
   }
   const res = await http.get<ApiResponse<PageResult<ReviewTask> | ReviewTask[]>>('/api/v1/reviews', { params });
-  return unwrap(res) as PageResult<ReviewTask>;
+  return toPageResult<ReviewTask>(unwrap(res));
 }
 
 /** 评审详情（含 findings） */

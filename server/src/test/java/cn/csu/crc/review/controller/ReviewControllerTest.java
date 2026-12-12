@@ -129,7 +129,7 @@ class ReviewControllerTest {
     @Test
     void listShouldReturnPageShape() throws Exception {
         ReviewListItem item = new ReviewListItem(101L, "DONE", "selection", null, null,
-                1200, 300, new BigDecimal("0.0500"), 1600L,
+                1200, 300, new BigDecimal("0.0500"), 3, 1600L,
                 LocalDateTime.of(2026, 12, 12, 16, 0), null);
         when(reviewService.list(7L, "DONE", 2, 10)).thenReturn(new PageResponse<>(List.of(item), 11, 2, 10));
 
@@ -139,7 +139,8 @@ class ReviewControllerTest {
                 .andExpect(jsonPath("$.data.total").value(11))
                 .andExpect(jsonPath("$.data.page").value(2))
                 .andExpect(jsonPath("$.data.items[0].id").value(101))
-                .andExpect(jsonPath("$.data.items[0].status").value("DONE"));
+                .andExpect(jsonPath("$.data.items[0].status").value("DONE"))
+                .andExpect(jsonPath("$.data.items[0].findingsCount").value(3));
     }
 
     @Test

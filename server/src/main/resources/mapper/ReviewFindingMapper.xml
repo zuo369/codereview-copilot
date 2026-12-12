@@ -24,4 +24,8 @@
         ORDER BY file_path, start_line, id
     </select>
 
+    <select id="countByTaskId" resultType="long">
+        SELECT COUNT(*) FROM review_finding WHERE task_id = #{taskId}
+    </select>
+
 </mapper>
