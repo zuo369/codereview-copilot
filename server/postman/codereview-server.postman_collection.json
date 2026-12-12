@@ -1,0 +1,712 @@
+{
+  "info": {
+    "_postman_id": "b2-8-codereview-server-selftest",
+    "name": "codereview-copilot server（B2-8 接口自测）",
+    "description": "模块 B 接口自测集合，覆盖全部 REST 接口（认证 / 规则 / 评审 / 用量 / 健康检查）及关键负向契约。\n\n使用说明：\n1. 导入 Postman（v2.1）或 Apifox（直接导入 Postman 格式）；\n2. 启动后端：cd server && ./mvnw spring-boot:run（默认 8081，真实 MySQL，Redis 可选）；\n3. 默认连接 http://127.0.0.1:8081、账号 admin / admin123（见集合变量 baseUrl / username / password，可在环境覆盖）；\n4. 按 01→05 顺序运行（Collection Runner 或 Apifox 测试场景）。登录后自动保存 {{token}}，后续请求自动携带；\n5. 评审链路依赖 MockAgentGateway（默认 crc.agent.mock=true，约 1.6s 完成）：SSE 请求会阻塞至 done 后返回，随后“评审详情”断言 DONE；若客户端不支持流式响应，详情请求自带轮询（setNextRequest，最多 80 次）；\n6. findings=2、usage.promptTokens=1200 为 Mock 网关固定值，接入真实 Agent 后需按实际调整该两条断言；\n7. 重复运行会命中结果缓存（contentHash 相同），断言不受影响（用量结算被跳过语义由集成测试保证）。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {"key": "baseUrl", "value": "http://127.0.0.1:8081"},
+    {"key": "username", "value": "admin"},
+    {"key": "password", "value": "admin123"},
+    {"key": "token", "value": ""},
+    {"key": "tokenId", "value": ""},
+    {"key": "deviceToken", "value": ""},
+    {"key": "deviceName", "value": ""},
+    {"key": "ruleName", "value": ""},
+    {"key": "ruleId", "value": ""},
+    {"key": "reviewId", "value": ""},
+    {"key": "detailPoll", "value": "0"}
+  ],
+  "item": [
+    {
+      "name": "01 健康检查",
+      "description": "无认证探活，供 Runner 前置确认服务已启动。",
+      "item": [
+        {
+          "name": "健康检查 UP",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{baseUrl}}/actuator/health", "host": ["{{baseUrl}}"], "path": ["actuator", "health"]},
+            "auth": {"type": "noauth"},
+            "description": "Actuator 健康检查；Redis 为软依赖，不参与健康判定（默认关闭 redis 指示器）。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 且 status=UP', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().status).to.eql('UP');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 认证 auth",
+      "description": "登录、设备令牌全生命周期、20 / me、未认证与吊销后的负向契约。",
+      "item": [
+        {
+          "name": "登录（admin/admin123）",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json", "type": "text"}],
+            "body": {"mode": "raw", "raw": "{\"username\":\"{{username}}\",\"password\":\"{{password}}\"}", "options": {"raw": {"language": "json"}}},
+            "url": {"raw": "{{baseUrl}}/api/v1/auth/login", "host": ["{{baseUrl}}"], "path": ["api", "v1", "auth", "login"]},
+            "auth": {"type": "noauth"},
+            "description": "成功后将 accessToken 写入集合变量 {{token}}，供后续请求携带。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var json = pm.response.json();",
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('code=0 且返回 JWT 与用户信息', function () {",
+                  "  pm.expect(json.code).to.eql(0);",
+                  "  pm.expect(json.data.accessToken).to.be.a('string').and.not.empty;",
+                  "  pm.expect(json.data.tokenType).to.eql('Bearer');",
+                  "  pm.expect(json.data.user.username).to.eql(pm.collectionVariables.get('username'));",
+                  "});",
+                  "pm.collectionVariables.set('token', json.data.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "登录失败（错误密码 → 1005）",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json", "type": "text"}],
+            "body": {"mode": "raw", "raw": "{\"username\":\"{{username}}\",\"password\":\"wrong-password\"}", "options": {"raw": {"language": "json"}}},
+            "url": {"raw": "{{baseUrl}}/api/v1/auth/login", "host": ["{{baseUrl}}"], "path": ["api", "v1", "auth", "login"]},
+            "auth": {"type": "noauth"},
+            "description": "错误密码返回 401 / 1005，不区分“用户不存在”与“密码错误”（防枚举）。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var json = pm.response.json();",
+                  "pm.test('HTTP 401 且 code=1005', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(json.code).to.eql(1005);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "创建设备令牌",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json", "type": "text"}],
+            "body": {"mode": "raw", "raw": "{\"name\":\"{{deviceName}}\",\"expiresInDays\":7}", "options": {"raw": {"language": "json"}}},
+            "url": {"raw": "{{baseUrl}}/api/v1/auth/tokens", "host": ["{{baseUrl}}"], "path": ["api", "v1", "auth", "tokens"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}]},
+            "description": "明文令牌仅本次返回一次，测试脚本自动保存 id 与明文。"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.collectionVariables.set('deviceName', 'postman-selftest-' + Date.now());"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var json = pm.response.json();",
+                  "pm.test('code=0 且明文形如 crc_*', function () {",
+                  "  pm.expect(json.code).to.eql(0);",
+                  "  pm.expect(json.data.token).to.match(/^crc_[0-9a-f]{64}$/);",
+                  "});",
+                  "pm.collectionVariables.set('tokenId', json.data.id);",
+                  "pm.collectionVariables.set('deviceToken', json.data.token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "令牌列表（脱敏）",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{baseUrl}}/api/v1/auth/tokens", "host": ["{{baseUrl}}"], "path": ["api", "v1", "auth", "tokens"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}]},
+            "description": "仅返回 id / name / expiresAt，不含哈希与明文。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var json = pm.response.json();",
+                  "var tokenId = Number(pm.collectionVariables.get('tokenId'));",
+                  "pm.test('code=0', function () { pm.expect(json.code).to.eql(0); });",
+                  "pm.test('列表包含刚创建的令牌且已脱敏', function () {",
+                  "  var item = json.data.find(function (t) { return t.id === tokenId; });",
+                  "  pm.expect(item, '列表中应包含刚创建的令牌').to.not.be.undefined;",
+                  "  pm.expect(item.token).to.be.undefined;",
+                  "  pm.expect(item.name).to.eql(pm.collectionVariables.get('deviceName'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "当前用户（JWT）",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{baseUrl}}/api/v1/auth/me", "host": ["{{baseUrl}}"], "path": ["api", "v1", "auth", "me"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}]},
+            "description": "自测辅助接口：校验 JWT 有效性与当前用户。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var json = pm.response.json();",
+                  "pm.test('JWT 认证且用户匹配', function () {",
+                  "  pm.expect(json.code).to.eql(0);",
+                  "  pm.expect(json.data.authType).to.eql('JWT');",
+                  "  pm.expect(json.data.username).to.eql(pm.collectionVariables.get('username'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "当前用户（设备令牌）",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{baseUrl}}/api/v1/auth/me", "host": ["{{baseUrl}}"], "path": ["api", "v1", "auth", "me"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{deviceToken}}", "type": "string"}]},
+            "description": "设备令牌明文直接作为 Bearer 使用；设备令牌认证时 username 为 null。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var json = pm.response.json();",
+                  "pm.test('设备令牌认证通过', function () {",
+                  "  pm.expect(json.code).to.eql(0);",
+                  "  pm.expect(json.data.authType).to.eql('DEVICE_TOKEN');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "吊销设备令牌",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {"raw": "{{baseUrl}}/api/v1/auth/tokens/{{tokenId}}", "host": ["{{baseUrl}}"], "path": ["api", "v1", "auth", "tokens", "{{tokenId}}"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}]},
+            "description": "吊销为物理删除，立即失效。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('吊销成功 code=0', function () { pm.expect(pm.response.json().code).to.eql(0); });"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "吊销后设备令牌失效（→ 1002）",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{baseUrl}}/api/v1/auth/me", "host": ["{{baseUrl}}"], "path": ["api", "v1", "auth", "me"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{deviceToken}}", "type": "string"}]},
+            "description": "已吊销令牌按无效处理：401 / 1002。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var json = pm.response.json();",
+                  "pm.test('HTTP 401 且 code=1002', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(json.code).to.eql(1002);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "未认证访问（→ 1001）",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{baseUrl}}/api/v1/auth/me", "host": ["{{baseUrl}}"], "path": ["api", "v1", "auth", "me"]},
+            "auth": {"type": "noauth"},
+            "description": "缺少 Authorization 头返回 401 / 1001。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var json = pm.response.json();",
+                  "pm.test('未认证返回 1001', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(json.code).to.eql(1001);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 规则 rules",
+      "description": "规则 CRUD 全流程与重名 2001、删除后 2004 负向契约。",
+      "item": [
+        {
+          "name": "创建规则",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json", "type": "text"}],
+            "body": {"mode": "raw", "raw": "{\"name\":\"{{ruleName}}\",\"description\":\"Postman 自测规则\",\"severity\":\"MINOR\",\"enabled\":true,\"promptFragment\":\"检查空指针、资源未释放与敏感信息泄漏等常见问题\"}", "options": {"raw": {"language": "json"}}},
+            "url": {"raw": "{{baseUrl}}/api/v1/rules", "host": ["{{baseUrl}}"], "path": ["api", "v1", "rules"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}]},
+            "description": "规则名同一用户内唯一；severity 缺省 MINOR、enabled 缺省 true。"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.collectionVariables.set('ruleName', 'postman-rule-' + Date.now());"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var json = pm.response.json();",
+                  "pm.test('code=0 且字段回显', function () {",
+                  "  pm.expect(json.code).to.eql(0);",
+                  "  pm.expect(json.data.severity).to.eql('MINOR');",
+                  "  pm.expect(json.data.enabled).to.eql(true);",
+                  "});",
+                  "pm.collectionVariables.set('ruleId', json.data.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "规则列表包含新规则",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{baseUrl}}/api/v1/rules", "host": ["{{baseUrl}}"], "path": ["api", "v1", "rules"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}]},
+            "description": "按 id 倒序；断言新规则出现在列表中。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var json = pm.response.json();",
+                  "var ruleId = Number(pm.collectionVariables.get('ruleId'));",
+                  "pm.test('code=0', function () { pm.expect(json.code).to.eql(0); });",
+                  "pm.test('列表包含新规则', function () {",
+                  "  var item = json.data.find(function (r) { return r.id === ruleId; });",
+                  "  pm.expect(item, '规则列表应包含新创建的规则').to.not.be.undefined;",
+                  "  pm.expect(item.name).to.eql(pm.collectionVariables.get('ruleName'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "更新规则（禁用 + 调级）",
+          "request": {
+            "method": "PUT",
+            "header": [{"key": "Content-Type", "value": "application/json", "type": "text"}],
+            "body": {"mode": "raw", "raw": "{\"severity\":\"MAJOR\",\"enabled\":false}", "options": {"raw": {"language": "json"}}},
+            "url": {"raw": "{{baseUrl}}/api/v1/rules/{{ruleId}}", "host": ["{{baseUrl}}"], "path": ["api", "v1", "rules", "{{ruleId}}"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}]},
+            "description": "选择性更新：仅覆盖非 null 字段，未提交的 name / description 保持不变。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var json = pm.response.json();",
+                  "pm.test('code=0 且选择性更新生效', function () {",
+                  "  pm.expect(json.code).to.eql(0);",
+                  "  pm.expect(json.data.severity).to.eql('MAJOR');",
+                  "  pm.expect(json.data.enabled).to.eql(false);",
+                  "  pm.expect(json.data.name).to.eql(pm.collectionVariables.get('ruleName'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "重名创建（→ 2001）",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json", "type": "text"}],
+            "body": {"mode": "raw", "raw": "{\"name\":\"{{ruleName}}\",\"promptFragment\":\"与已存在规则重名\"}", "options": {"raw": {"language": "json"}}},
+            "url": {"raw": "{{baseUrl}}/api/v1/rules", "host": ["{{baseUrl}}"], "path": ["api", "v1", "rules"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}]},
+            "description": "同一用户内规则名唯一，重名返回 400 / 2001。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var json = pm.response.json();",
+                  "pm.test('重名返回 2001', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(json.code).to.eql(2001);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "删除规则",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {"raw": "{{baseUrl}}/api/v1/rules/{{ruleId}}", "host": ["{{baseUrl}}"], "path": ["api", "v1", "rules", "{{ruleId}}"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}]},
+            "description": "删除刚创建的规则，随后一项验证其已不可访问。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('删除成功', function () { pm.response.to.have.status(200); pm.expect(pm.response.json().code).to.eql(0); });"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "已删除规则不可再访问（→ 2004）",
+          "request": {
+            "method": "PUT",
+            "header": [{"key": "Content-Type", "value": "application/json", "type": "text"}],
+            "body": {"mode": "raw", "raw": "{\"enabled\":true}", "options": {"raw": {"language": "json"}}},
+            "url": {"raw": "{{baseUrl}}/api/v1/rules/{{ruleId}}", "host": ["{{baseUrl}}"], "path": ["api", "v1", "rules", "{{ruleId}}"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}]},
+            "description": "不存在与越权统一返回 404 / 2004，不暴露存在性。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var json = pm.response.json();",
+                  "pm.test('已删除规则返回 2004', function () {",
+                  "  pm.response.to.have.status(404);",
+                  "  pm.expect(json.code).to.eql(2004);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 评审 reviews",
+      "description": "创建 202 → SSE 事件流 → 详情轮询 → 历史列表 → 参数校验与越权负向契约。依赖 MockAgentGateway（默认装配，约 1.6s 完成）。",
+      "item": [
+        {
+          "name": "创建评审任务（selection）",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json", "type": "text"}],
+            "body": {"mode": "raw", "raw": "{\"trigger\":\"selection\",\"files\":[{\"path\":\"src/service/user.ts\",\"languageId\":\"typescript\",\"content\":\"export function findUser(users, id) { const user = users.find(u => u.id === id); return user.name; }\",\"selection\":{\"startLine\":1,\"endLine\":4}}],\"options\":{\"severityThreshold\":\"MINOR\"}}", "options": {"raw": {"language": "json"}}},
+            "url": {"raw": "{{baseUrl}}/api/v1/reviews", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reviews"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}]},
+            "description": "异步受理：HTTP 202 + {reviewId, streamUrl}；requestId 写入集合变量供后续请求使用。报文形状对齐 shared/contracts/examples/review-create-request.json（本例不含 repository，文件内容为单行以免 JSON 转义）。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var json = pm.response.json();",
+                  "pm.test('HTTP 202 异步受理', function () { pm.response.to.have.status(202); });",
+                  "pm.test('返回 reviewId 与 streamUrl', function () {",
+                  "  pm.expect(json.code).to.eql(0);",
+                  "  pm.expect(json.data.reviewId).to.be.a('number');",
+                  "  pm.expect(json.data.streamUrl).to.match(/^\\/api\\/v1\\/reviews\\/\\d+\\/stream$/);",
+                  "});",
+                  "pm.collectionVariables.set('reviewId', json.data.reviewId);",
+                  "pm.collectionVariables.set('detailPoll', '0');"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SSE 事件流（阻塞至 done）",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Accept", "value": "text/event-stream"}],
+            "url": {"raw": "{{baseUrl}}/api/v1/reviews/{{reviewId}}/stream", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reviews", "{{reviewId}}", "stream"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}]},
+            "description": "服务端发送 stage / finding / done 事件后关闭连接（Mock 约 1.6s）。浏览器 EventSource 场景可用 ?access_token=<JWT>（仅 /stream 路径接受 query 令牌）。若客户端不支持流式响应，可跳过本请求，由“评审详情”轮询兜底。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 且为事件流', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('text/event-stream');",
+                  "});",
+                  "pm.test('收到 stage/finding/done 事件', function () {",
+                  "  var text = pm.response.text();",
+                  "  pm.expect(text).to.include('event:stage');",
+                  "  pm.expect(text).to.include('event:finding');",
+                  "  pm.expect(text).to.include('event:done');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "评审详情（轮询至 DONE）",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{baseUrl}}/api/v1/reviews/{{reviewId}}", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reviews", "{{reviewId}}"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}]},
+            "description": "轮询降级端点：任务未到终态时通过 setNextRequest 重跑本请求（最多 80 次）；终态断言 DONE、findings=2、summary 非空、usage 为 Mock 固定值 1200/300。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var json = pm.response.json();",
+                  "var status = json.data.status;",
+                  "var attempts = Number(pm.collectionVariables.get('detailPoll') || '0');",
+                  "if (status !== 'DONE' && status !== 'ERROR' && attempts < 80 && pm.execution && pm.execution.setNextRequest) {",
+                  "  pm.collectionVariables.set('detailPoll', String(attempts + 1));",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.set('detailPoll', '0');",
+                  "  pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "  pm.test('评审到达终态 DONE', function () { pm.expect(status).to.eql('DONE'); });",
+                  "  pm.test('findings/summary/usage 完整', function () {",
+                  "    pm.expect(json.data.findings).to.be.an('array').that.has.lengthOf(2);",
+                  "    pm.expect(json.data.summary).to.be.a('string').and.not.empty;",
+                  "    pm.expect(json.data.usage.promptTokens).to.eql(1200);",
+                  "    pm.expect(json.data.usage.completionTokens).to.eql(300);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "评审历史列表",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{baseUrl}}/api/v1/reviews?page=1&pageSize=20", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reviews"], "query": [{"key": "page", "value": "1"}, {"key": "pageSize", "value": "20"}]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}]},
+            "description": "分页形状 {items, total, page, pageSize}，按 id 倒序，仅返回本人任务。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var json = pm.response.json();",
+                  "var reviewId = Number(pm.collectionVariables.get('reviewId'));",
+                  "pm.test('code=0', function () { pm.expect(json.code).to.eql(0); });",
+                  "pm.test('列表包含本次评审且已 DONE', function () {",
+                  "  var item = json.data.items.find(function (i) { return i.id === reviewId; });",
+                  "  pm.expect(item, '历史列表应包含本次评审任务').to.not.be.undefined;",
+                  "  pm.expect(item.status).to.eql('DONE');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "参数校验：files 为空（→ 2001）",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json", "type": "text"}],
+            "body": {"mode": "raw", "raw": "{\"trigger\":\"selection\",\"files\":[]}", "options": {"raw": {"language": "json"}}},
+            "url": {"raw": "{{baseUrl}}/api/v1/reviews", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reviews"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}]},
+            "description": "files 数量 1~20，空数组合法性校验失败：400 / 2001。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var json = pm.response.json();",
+                  "pm.test('files 为空返回 2001', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(json.code).to.eql(2001);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "越权/不存在任务（→ 2004）",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{baseUrl}}/api/v1/reviews/999999999", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reviews", "999999999"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}]},
+            "description": "他人任务与不存在任务统一 404 / 2004，不暴露存在性。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var json = pm.response.json();",
+                  "pm.test('不存在任务返回 2004', function () {",
+                  "  pm.response.to.have.status(404);",
+                  "  pm.expect(json.code).to.eql(2004);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 用量 usage",
+      "description": "用量聚合形状与本次评审结算断言、非法区间负向契约。",
+      "item": [
+        {
+          "name": "用量汇总（默认最近 30 天）",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{baseUrl}}/api/v1/usage/summary", "host": ["{{baseUrl}}"], "path": ["api", "v1", "usage", "summary"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}]},
+            "description": "形状 {from, to, totals:{requests,tokens,cost}, daily[]}；前序评审已结算（Mock 1200+300=1500 tokens）。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var json = pm.response.json();",
+                  "pm.test('HTTP 200 且结构完整', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(json.code).to.eql(0);",
+                  "  pm.expect(json.data.from).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                  "  pm.expect(json.data.to).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                  "  pm.expect(json.data.daily).to.be.an('array');",
+                  "});",
+                  "pm.test('本次评审已结算用量', function () {",
+                  "  pm.expect(json.data.totals.requests).to.be.at.least(1);",
+                  "  pm.expect(json.data.totals.tokens).to.be.at.least(1500);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "区间非法 from>to（→ 2001）",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{baseUrl}}/api/v1/usage/summary?from=2026-12-10&to=2026-12-01", "host": ["{{baseUrl}}"], "path": ["api", "v1", "usage", "summary"], "query": [{"key": "from", "value": "2026-12-10"}, {"key": "to", "value": "2026-12-01"}]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}]},
+            "description": "from 晚于 to 返回 400 / 2001；单区间上限 366 天同理。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var json = pm.response.json();",
+                  "pm.test('from>to 返回 2001', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(json.code).to.eql(2001);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
