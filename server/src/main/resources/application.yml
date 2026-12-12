@@ -42,6 +42,15 @@ spring:
       encoding: UTF-8
       schema-locations: classpath:db/schema.sql
       data-locations: classpath:db/data.sql
+  data:
+    redis:
+      # B2-7：结果缓存与限流依赖 Redis；本地未部署时应用仍可启动（能力降级为 fail-open）
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DB:0}
+      timeout: 2s
+      connect-timeout: 2s
 
 mybatis:
   mapper-locations: classpath*:mapper/*.xml
@@ -51,6 +60,12 @@ mybatis:
     default-enum-type-handler: org.apache.ibatis.type.EnumTypeHandler
 
 management:
+  health:
+    # Redis 设计为可缺席的软依赖（不可用时缓存/限流自动 fail-open）；
+    # 若让 Redis 参与健康检查，无 Redis 时 /actuator/health 整体为 DOWN，部署会被误判为不可用。
+    # 生产如需严格监控 Redis，可设 HEALTH_REDIS_ENABLED=true 并自建监控。
+    redis:
+      enabled: ${HEALTH_REDIS_ENABLED:false}
   endpoints:
     web:
       exposure:
@@ -88,3 +103,15 @@ crc:
       core-size: 4
       max-size: 16
       queue-capacity: 200
+  cache:
+    # 评审结果缓存 TTL（小时），键 cr:cache:review:{contentHash}，键规范见架构说明书 Redis 键空间表
+    review-ttl-hours: ${CACHE_REVIEW_TTL_HOURS:24}
+  ratelimit:
+    # 按用户滑动窗口限流；Redis 不可用时自动降级为放行（fail-open）
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    max-requests: ${RATE_LIMIT_MAX:120}
+    window-seconds: ${RATE_LIMIT_WINDOW_SECONDS:60}
+    exclude-paths:
+      - /api/v1/auth/login
+      - /actuator/**
+      - /error

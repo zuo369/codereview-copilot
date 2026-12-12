@@ -126,12 +126,35 @@ server/src/main/java/cn/csu/crc/
 
 **测试**：16 个新增用例——`UsageServiceTest`（默认区间、366 天限制、汇总与 4 位小数、上报默认值与负数 2001）、`UsageControllerTest`（契约形状、日期参数透传、格式错误 2001）、`UsageFlowIntegrationTest`（上报累加→聚合→稀疏日→区间校验→跨用户隔离全链路，H2 验证 upsert）。
 
+## B2-7 Redis 能力完成情况
+
+**依赖与配置**：引入 `spring-boot-starter-data-redis`；连接参数 `REDIS_HOST`/`REDIS_PORT`/`REDIS_PASSWORD`/`REDIS_DB`，业务配置见 `crc.cache.*` 与 `crc.ratelimit.*`。
+
+**结果缓存**（`ReviewCacheService`，键规范 `cr:cache:review:{contentHash}`）：
+
+- 缓存键为评审请求内容（diff + 上下文）的 SHA-256，相同内容命中同一结果；值为评审结果 JSON；
+- TTL 默认 24 小时，可用 `CACHE_REVIEW_TTL_HOURS` 覆盖；
+- 提供 `get`/`put` 供 B2-4 评审链路接入；Redis 故障时读取按未命中、写入静默丢弃。
+
+**滑动窗口限流**（`SlidingWindowRateLimiter` + `RateLimitFilter`）：
+
+- Redis ZSet 实现：Lua 脚本原子完成「清理窗口外成员 → 计数 → 未达上限则记录并刷新 TTL」，成员为 `时间戳:随机数` 避免同毫秒冲突；键 `cr:ratelimit:{userId}`；
+- 过滤器在 `JwtAuthFilter` 之后执行（order 20 vs 10），仅对已认证请求限流；`/api/v1/auth/login`、`/actuator/**` 等白名单跳过；超限返回 HTTP 429 + 错误码 2006 + `Retry-After`；
+- 默认配置 120 次/60 秒，可用 `RATE_LIMIT_ENABLED`/`RATE_LIMIT_MAX`/`RATE_LIMIT_WINDOW_SECONDS` 调整。
+
+**不可用降级（fail-open）**：
+
+- Redis 不可用时应用正常启动运行：限流放行（可用性优先于限流）、缓存跳过；降级与恢复各记一条 WARN 日志，不刷屏；
+- `management.health.redis.enabled` 默认 **false**：Redis 是软依赖，不参与健康判定，避免无 Redis 时 `/actuator/health` 整体 DOWN 导致部署误判；需要严格监控时设 `HEALTH_REDIS_ENABLED=true`。
+
+**测试**：17 个新增用例——`ReviewCacheServiceTest`（键前缀/TTL/命中未命中/故障降级）、`SlidingWindowRateLimiterTest`（脚本返回值映射/fail-open）、`RateLimitFilterTest`（放行、超限 429+2006、白名单、预检）、`RateLimitFailOpenIntegrationTest`（无 Redis 上下文仍正常启动并放行，H2）。
+
 ## 启动与自测
 
 ```bash
 cd server
-./mvnw test                  # 单元测试（当前 86 个用例，H2，无需 MySQL）
-./mvnw spring-boot:run       # 端口 8081，需本地 MySQL（或设 SPRING_SQL_INIT_MODE=never）
+./mvnw test                  # 单元测试（当前 103 个用例，H2，无需 MySQL/Redis）
+./mvnw spring-boot:run       # 端口 8081，需本地 MySQL；Redis 可选（不可用时缓存/限流自动降级）
                              # 健康检查 http://127.0.0.1:8081/actuator/health
 ./mvnw package               # 产出 target/codereview-server.jar
 ```
@@ -146,6 +169,7 @@ cd server
 - 鉴权：Web 用 JWT、插件用设备令牌，统一 `Authorization: Bearer <token>`；新增接口默认受保护，确需公开的路径加入 `crc.auth.exclude-paths`；
 - `data.sql` 只允许追加幂等语句（`INSERT IGNORE`），不得包含无条件 `UPDATE` / `DELETE`；
 - Redis 键规范：`cr:cache:review:{hash}`、`cr:task:{id}:status`、`cr:sse:{taskId}`、`cr:ratelimit:{userId}`；
+- Redis 使用约定：键必须带 `cr:` 前缀与 TTL（限流键 TTL=窗口长度）；所有 Redis 调用必须 catch 连接异常并降级，不得让 Redis 故障击穿主链路；
 - 内部调用 Agent 服务携带 `INTERNAL_TOKEN`。
 
 ## 提交前自测
