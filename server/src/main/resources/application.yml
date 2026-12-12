@@ -72,6 +72,17 @@ crc:
     allowed-origin-patterns:
       - http://localhost:*
       - http://127.0.0.1:*
+  auth:
+    # 无需认证的路径（Ant 风格）；其余 /api/** 均要求 Authorization: Bearer <token>
+    exclude-paths:
+      - /api/v1/auth/login
+      - /actuator/**
+      - /error
+  jwt:
+    # 生产环境必须用 JWT_SECRET 覆盖；任意长度密钥内部经 SHA-256 派生为 HS256 密钥
+    secret: ${JWT_SECRET:change-me-in-local}
+    # 令牌有效期（分钟），默认 12 小时
+    expire-minutes: ${JWT_EXPIRE_MINUTES:720}
   thread-pool:
     review:
       core-size: 4

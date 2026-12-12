@@ -73,11 +73,31 @@ server/src/main/java/cn/csu/crc/
 - `SchemaConsistencyTest`：`schema-h2.sql` 与生产 `schema.sql` 表/列防漂移；
 - `InitDataTest`：种子数据 BCrypt 哈希与 `admin123` 匹配、默认规则恰为 3 条。
 
+## B2-3 auth 模块完成情况
+
+**接口**（契约见架构说明书 5.2 节「认证」；除 login 外均需 `Authorization: Bearer <token>`）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/v1/auth/login` | 账号密码登录（BCrypt 校验），返回 JWT |
+| POST | `/api/v1/auth/tokens` | 创建插件设备令牌，明文仅返回一次 |
+| GET | `/api/v1/auth/tokens` | 当前用户令牌列表（脱敏，不含哈希） |
+| DELETE | `/api/v1/auth/tokens/{id}` | 吊销令牌（仅限本人，立即失效） |
+| GET | `/api/v1/auth/me` | 自测辅助：返回当前用户与认证方式（JWT / DEVICE_TOKEN） |
+
+- **JWT**：HS256；密钥由 `JWT_SECRET` 经 SHA-256 派生（任意长度均可），有效期 `JWT_EXPIRE_MINUTES`（默认 720 分钟）；载荷 `sub=userId` + `username`。
+- **设备令牌**：明文格式 `crc_` + 64 位十六进制，库中仅存 SHA-256 哈希（`api_token.token_hash`），吊销为物理删除；过期返回 1003。
+- **认证过滤器** `JwtAuthFilter`：解析 Bearer 令牌（JWT 或 `crc_` 前缀设备令牌），写入 `UserContext`（ThreadLocal）并随请求结束清理；CORS 预检放行。
+- **错误码**：缺失 1001、无效 1002、过期 1003（HTTP 401，统一响应体由过滤器直接输出）；免认证路径由 `crc.auth.exclude-paths` 配置（默认 login、actuator、error）。
+- **防用户名枚举**：用户不存在时仍执行一次 BCrypt 比对，消除响应时间差。
+
+**测试**：31 个新增用例——`JwtServiceTest`（往返/篡改/过期）、`AuthServiceTest`（登录、哈希存储、令牌生命周期）、`AuthControllerTest`（契约形状）、`JwtAuthFilterTest`（10xx 错误码与放行）、`AuthFlowIntegrationTest`（登录→JWT→设备令牌→吊销全链路，H2）。
+
 ## 启动与自测
 
 ```bash
 cd server
-./mvnw test                  # 单元测试（当前 17 个用例，H2，无需 MySQL）
+./mvnw test                  # 单元测试（当前 48 个用例，H2，无需 MySQL）
 ./mvnw spring-boot:run       # 端口 8081，需本地 MySQL（或设 SPRING_SQL_INIT_MODE=never）
                              # 健康检查 http://127.0.0.1:8081/actuator/health
 ./mvnw package               # 产出 target/codereview-server.jar
@@ -90,6 +110,7 @@ cd server
 - 统一响应体 `{code, message, data}`；错误码分段：1xxx 认证、2xxx 参数、3xxx 任务、4xxx 模型服务、5xxx 系统；
 - 控制器统一返回 `ApiResponse`，业务失败抛 `BizException`，不要手工拼错误 JSON；
 - 数据库表结构见架构说明书 4.6 节（7 张表）；**任何 SQL 变更必须同时更新 `schema.sql` 与 `schema-h2.sql`**，`SchemaConsistencyTest` 会拦截两套 DDL 漂移；
+- 鉴权：Web 用 JWT、插件用设备令牌，统一 `Authorization: Bearer <token>`；新增接口默认受保护，确需公开的路径加入 `crc.auth.exclude-paths`；
 - `data.sql` 只允许追加幂等语句（`INSERT IGNORE`），不得包含无条件 `UPDATE` / `DELETE`；
 - Redis 键规范：`cr:cache:review:{hash}`、`cr:task:{id}:status`、`cr:sse:{taskId}`、`cr:ratelimit:{userId}`；
 - 内部调用 Agent 服务携带 `INTERNAL_TOKEN`。
