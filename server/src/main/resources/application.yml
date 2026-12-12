@@ -117,8 +117,11 @@ crc:
       - /error
   agent:
     # 联调阶段使用内存 Mock 网关（事件时序与真实 SSE 一致）；
-    # 模块 C 真实 AgentClient 接入后设 AGENT_MOCK=false 并提供对应实现 Bean
+    # 真实联调 Agent 服务时设 AGENT_MOCK=false，将装配 AgentClient（内部 HTTP + SSE）
     mock: ${AGENT_MOCK:true}
+    # 真实 Agent 服务地址与内部调用令牌（AGENT_MOCK=false 时生效）
+    base-url: ${AGENT_BASE_URL:http://127.0.0.1:8000}
+    internal-token: ${INTERNAL_TOKEN:dev-internal-token}
     model: ${AGENT_MODEL:default}
   review:
     # SSE 订阅超时（毫秒），超时连接关闭由客户端重连；默认 5 分钟

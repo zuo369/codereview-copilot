@@ -188,7 +188,7 @@ server/src/main/java/cn/csu/crc/
 
 ```bash
 cd server
-./mvnw test                  # 单元测试（当前 157 个用例，H2，无需 MySQL/Redis）
+./mvnw test                  # 单元测试（当前 165 个用例，H2，无需 MySQL/Redis）
 ./mvnw spring-boot:run       # 端口 8081，需本地 MySQL；Redis 可选（不可用时缓存/限流自动降级）
                              # 健康检查 http://127.0.0.1:8081/actuator/health
 ./mvnw package               # 产出 target/codereview-server.jar
