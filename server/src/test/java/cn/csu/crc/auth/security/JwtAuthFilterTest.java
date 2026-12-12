@@ -27,7 +27,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * JwtAuthFilter 行为测试：缺失/无效/过期令牌的错误码、JWT 与设备令牌放行、白名单免认证。
+ * JwtAuthFilter 行为测试：缺失/无效/过期令牌的错误码、JWT 与设备令牌放行、白名单免认证、
+ * SSE 路径的 query 令牌（仅 /stream 结尾生效）。
  */
 class JwtAuthFilterTest {
 
@@ -135,6 +136,21 @@ class JwtAuthFilterTest {
     }
 
     @Test
+    void queryTokenShouldOnlyWorkOnStreamPaths() throws Exception {
+        String token = jwtService.generate(1L, "alice");
+
+        // 非 stream 路径忽略 query 令牌，避免令牌进入普通接口 URL
+        mockMvc.perform(get("/secure").param("access_token", token))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(1001));
+
+        // SSE 路径（浏览器 EventSource 无法自定义请求头）允许 ?access_token=
+        mockMvc.perform(get("/secure/stream").param("access_token", token))
+                .andExpect(status().isOk())
+                .andExpect(content().string("1:JWT:alice"));
+    }
+
+    @Test
     void excludedPathShouldSkipAuthentication() throws Exception {
         mockMvc.perform(get("/api/v1/auth/login"))
                 .andExpect(status().isOk())
@@ -147,6 +163,12 @@ class JwtAuthFilterTest {
 
         @GetMapping("/secure")
         String secure() {
+            AuthPrincipal principal = UserContext.require();
+            return principal.userId() + ":" + principal.authType() + ":" + principal.username();
+        }
+
+        @GetMapping("/secure/stream")
+        String secureStream() {
             AuthPrincipal principal = UserContext.require();
             return principal.userId() + ":" + principal.authType() + ":" + principal.username();
         }

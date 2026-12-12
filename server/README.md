@@ -10,12 +10,12 @@ server/src/main/java/cn/csu/crc/
 ├── rule/        # 模块 B：规则 CRUD
 ├── usage/       # 模块 B：用量统计
 ├── scan/        # 模块 C：扫描任务、进度、报告聚合（尚未创建）
-├── gateway/     # 模块 C：AgentGateway 接口与实现（Agent 客户端、模型策略，尚未创建）
+├── gateway/     # 模块 C：AgentGateway 契约（接口 + model + Mock），B2-4 从 C 分支原样引入，合并时以 C 为准
 ├── common/      # 模块 B 初始化，全员可用：统一响应体、错误码、枚举、异常、拦截器
 └── config/      # 模块 B 初始化：安全、Redis、MyBatis、线程池
 ```
 
-**模块 B ↔ C 边界**：`review` 面向 `gateway` 的 `AgentGateway` 接口编程，实现由模块 C 提供；联调前使用模块 C 的 mock 实现。`scan`、`gateway` 包由模块 C 创建，模块 B 不写入。
+**模块 B ↔ C 边界**：`review` 面向 `gateway` 的 `AgentGateway` 接口编程，实现由模块 C 提供；为解除 B2-4 阻塞，模块 B 已从 `dev/module-c-agent-integration` 分支**原样引入** `gateway/` 包（不修改其内容，后续合并以 C 分支为准），默认使用其中的 `MockAgentGateway`。`scan` 包由模块 C 创建，模块 B 不写入。
 
 完整任务清单见 [项目架构说明书](../../docs/项目架构说明书.md) 第 9.4 节（B2-1 ~ B2-8）与 9.5 节（C1-2、C3-1）。
 
@@ -149,11 +149,32 @@ server/src/main/java/cn/csu/crc/
 
 **测试**：17 个新增用例——`ReviewCacheServiceTest`（键前缀/TTL/命中未命中/故障降级）、`SlidingWindowRateLimiterTest`（脚本返回值映射/fail-open）、`RateLimitFilterTest`（放行、超限 429+2006、白名单、预检）、`RateLimitFailOpenIntegrationTest`（无 Redis 上下文仍正常启动并放行，H2）。
 
+## B2-4 review 模块完成情况
+
+**接口**（契约见架构说明书 5.2 节「评审」与 `shared/contracts/`；全部需认证，按当前用户隔离）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/v1/reviews` | 创建评审任务，HTTP 202 返回 `{reviewId, streamUrl}`，异步执行 |
+| GET | `/api/v1/reviews/{id}` | 任务详情；`DONE` 时含 `findings`、`summary`、`usage` |
+| GET | `/api/v1/reviews?status=&page=&pageSize=` | 历史列表分页（按 id 倒序，`page` 从 1 起，`pageSize` 1~100） |
+| GET | `/api/v1/reviews/{id}/stream` | SSE 事件流：`stage` / `finding` / `done` / `error` / `ping`，断线可重连回放 |
+
+- **生命周期与事件转发分离**：任务创建后立即注册内部生命周期监听器——状态推进（QUEUED→RUNNING→DONE/ERROR）、findings 落库、用量结算、结果写缓存均不依赖客户端订阅；SSE 订阅仅转发事件。客户端不订阅或断线不会阻塞任务完成，随时可通过 `GET /{id}` 轮询或重新订阅（终态回放）获取结果。
+- **缓存命中**：`contentHash = SHA-256(请求内容 + 生效规则 + 阈值 + 模型)`，命中 `ReviewCacheService` 时不调用 Agent，直接落库 DONE，跳过用量结算（未实际产生消耗）与缓存回写。
+- **summary 由 findings 统计生成**（表结构无此字段）：如「共发现 2 个问题（1 严重 / 1 提示）」，无问题为「未发现问题」。
+- **SSE 鉴权**：浏览器 `EventSource` 无法自定义请求头，`JwtAuthFilter` 仅对 `/stream` 结尾路径接受 `?access_token=<JWT>`，其他路径忽略 query 令牌（仍要求 `Authorization` 头）。
+- **用户隔离**：他人任务与不存在任务统一返回 2004，不暴露存在性；列表仅返回本人任务。
+- **错误映射**：参数非法 2001（trigger / 阈值 / selection 范围 / files 数量 1~20）；仓库不存在或不属于当前用户 2004；Agent 服务异常按 `AgentGatewayException.code` 映射到既有错误码，未知码兜底 4001。
+- **网关装配**：`AgentGatewayConfig` 按 `crc.agent.mock`（默认 true，`AGENT_MOCK` 可覆盖）装配模块 C 的 `MockAgentGateway`（约 1.6s 走完 5 阶段 + 2 条示例 findings）；接入真实 Agent 时由模块 C 提供 `mock=false` 的实现。SSE 超时 `crc.review.sse-timeout-ms` 默认 300000。
+
+**测试**：22 个新增用例——`ReviewServiceTest`（缓存命中/未命中、越权 2004、参数校验、gateway 异常映射、详情与摘要、列表分页过滤、SSE 终态回放）、`ReviewControllerTest`（契约形状与校验）、`ReviewFlowIntegrationTest`（202 创建→SSE stage/finding/done→落库详情→列表→用量 1500 tokens→迟到订阅回放→query 令牌仅 stream 生效→不订阅也完成落库→跨用户隔离，H2 + MockAgentGateway）、`JwtAuthFilterTest` 增补（query 令牌仅 `/stream` 路径生效）。
+
 ## 启动与自测
 
 ```bash
 cd server
-./mvnw test                  # 单元测试（当前 103 个用例，H2，无需 MySQL/Redis）
+./mvnw test                  # 单元测试（当前 125 个用例，H2，无需 MySQL/Redis）
 ./mvnw spring-boot:run       # 端口 8081，需本地 MySQL；Redis 可选（不可用时缓存/限流自动降级）
                              # 健康检查 http://127.0.0.1:8081/actuator/health
 ./mvnw package               # 产出 target/codereview-server.jar

@@ -115,3 +115,11 @@ crc:
       - /api/v1/auth/login
       - /actuator/**
       - /error
+  agent:
+    # 联调阶段使用内存 Mock 网关（事件时序与真实 SSE 一致）；
+    # 模块 C 真实 AgentClient 接入后设 AGENT_MOCK=false 并提供对应实现 Bean
+    mock: ${AGENT_MOCK:true}
+    model: ${AGENT_MODEL:default}
+  review:
+    # SSE 订阅超时（毫秒），超时连接关闭由客户端重连；默认 5 分钟
+    sse-timeout-ms: ${REVIEW_SSE_TIMEOUT_MS:300000}

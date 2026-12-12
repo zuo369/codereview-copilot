@@ -25,7 +25,9 @@ import java.io.IOException;
  * 校验通过后写入 {@link UserContext}，请求结束清理；失败按统一响应体直接返回
  * 1001（缺失）/1002（无效）/1003（过期），HTTP 状态取 {@link ErrorCode#getHttpStatus()}。</p>
  *
- * <p>白名单路径见 {@code crc.auth.exclude-paths}；CORS 预检请求直接放行。</p>
+ * <p>白名单路径见 {@code crc.auth.exclude-paths}；CORS 预检请求直接放行。
+ * SSE 端点（路径以 {@code /stream} 结尾）额外接受 {@code ?access_token=} 传递令牌
+ * （浏览器 EventSource 无法自定义请求头），其他端点仅以 Authorization 头为准。</p>
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
@@ -58,14 +60,13 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             return;
         }
 
-        String header = request.getHeader(AUTH_HEADER);
-        if (header == null || !header.startsWith(BEARER_PREFIX) || header.length() == BEARER_PREFIX.length()) {
+        String token = resolveToken(request);
+        if (token == null) {
             writeError(response, ErrorCode.UNAUTHORIZED);
             return;
         }
 
         try {
-            String token = header.substring(BEARER_PREFIX.length()).trim();
             UserContext.set(resolve(token));
             filterChain.doFilter(request, response);
         } catch (BizException e) {
@@ -73,6 +74,21 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         } finally {
             UserContext.clear();
         }
+    }
+
+    /** 优先 Authorization 头；仅 SSE 流路径（EventSource 无法自定义头）接受 ?access_token=。 */
+    private String resolveToken(HttpServletRequest request) {
+        String header = request.getHeader(AUTH_HEADER);
+        if (header != null && header.startsWith(BEARER_PREFIX) && header.length() > BEARER_PREFIX.length()) {
+            return header.substring(BEARER_PREFIX.length()).trim();
+        }
+        if (request.getRequestURI().endsWith("/stream")) {
+            String queryToken = request.getParameter("access_token");
+            if (queryToken != null && !queryToken.isBlank()) {
+                return queryToken.trim();
+            }
+        }
+        return null;
     }
 
     private AuthPrincipal resolve(String token) {
