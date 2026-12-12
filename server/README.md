@@ -170,11 +170,25 @@ server/src/main/java/cn/csu/crc/
 
 **测试**：22 个新增用例——`ReviewServiceTest`（缓存命中/未命中、越权 2004、参数校验、gateway 异常映射、详情与摘要、列表分页过滤、SSE 终态回放）、`ReviewControllerTest`（契约形状与校验）、`ReviewFlowIntegrationTest`（202 创建→SSE stage/finding/done→落库详情→列表→用量 1500 tokens→迟到订阅回放→query 令牌仅 stream 生效→不订阅也完成落库→跨用户隔离，H2 + MockAgentGateway）、`JwtAuthFilterTest` 增补（query 令牌仅 `/stream` 路径生效）。
 
+## B2-8 接口自测集合
+
+**Postman/Apifox 集合**：`server/postman/codereview-server.postman_collection.json`（Postman v2.1，Apifox 可直接导入），5 个文件夹 / 24 个请求，覆盖全部 REST 接口与关键负向契约：
+
+- **01 健康检查**：actuator UP（Redis 软依赖不参与判定）；
+- **02 认证**：登录成功（自动保存 `{{token}}`）与失败 1005、设备令牌创建→列表（脱敏断言）→ me（JWT / DEVICE_TOKEN）→ 吊销 → 1002、未认证 1001；
+- **03 规则**：创建 / 列表包含 / 选择性更新（禁用+调级）/ 重名 2001 / 删除 / 删除后 2004；
+- **04 评审**：202 创建 → SSE stage/finding/done → 详情 DONE（findings=2、summary、usage 1200/300）→ 列表 → files 空 2001 → 不存在 2004；
+- **05 用量**：聚合形状 + 结算断言（requests≥1、tokens≥1500）、from>to 2001。
+
+**运行方式**：启动后端后按 01→05 顺序运行（Collection Runner / Apifox 测试场景）；默认 `baseUrl=http://127.0.0.1:8081`、账号 `admin / admin123`（集合变量可覆盖）。断言基于 Mock 网关固定输出（约 1.6s 完成；SSE 请求阻塞至 done），接入真实 Agent 后需调整 findings=2 / usage=1200/300 两条断言。真实环境（MySQL + MockAgentGateway）回放 26/26 断言通过，连续两轮运行均通过。
+
+**契约示例反序列化**：`ContractExampleDeserializationTest` 校验 `shared/contracts/examples` 下 `review-create-request.json` / `finding-example.json` 可被服务端 DTO 与网关模型反序列化并通过 Bean Validation，防契约漂移；CI 侧亦可运行 `shared/contracts/validate_contracts.py`。
+
 ## 启动与自测
 
 ```bash
 cd server
-./mvnw test                  # 单元测试（当前 125 个用例，H2，无需 MySQL/Redis）
+./mvnw test                  # 单元测试（当前 127 个用例，H2，无需 MySQL/Redis）
 ./mvnw spring-boot:run       # 端口 8081，需本地 MySQL；Redis 可选（不可用时缓存/限流自动降级）
                              # 健康检查 http://127.0.0.1:8081/actuator/health
 ./mvnw package               # 产出 target/codereview-server.jar
@@ -196,5 +210,6 @@ cd server
 ## 提交前自测
 
 - `./mvnw test` 通过；
-- 接口自测集合（Apifox/Postman）覆盖本次改动；
+- 接口自测集合：导入 `server/postman/codereview-server.postman_collection.json` 全量运行通过（或按改动范围运行对应文件夹；需本地后端已启动）；
+- 契约变更时同步更新 `shared/contracts/examples`（`ContractExampleDeserializationTest` 会拦截漂移）；
 - 涉及 SQL 变更时提交迁移脚本与说明。
