@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.csu.crc.review.mapper.ReviewFindingMapper">
+
+    <sql id="columns">
+        id, task_id, file_path, start_line, end_line, severity, category,
+        title, message, suggestion, agent_source
+    </sql>
+
+    <insert id="batchInsert">
+        INSERT INTO review_finding (task_id, file_path, start_line, end_line, severity, category,
+                                    title, message, suggestion, agent_source)
+        VALUES
+        <foreach collection="findings" item="f" separator=",">
+            (#{f.taskId}, #{f.filePath}, #{f.startLine}, #{f.endLine}, #{f.severity}, #{f.category},
+             #{f.title}, #{f.message}, #{f.suggestion}, #{f.agentSource})
+        </foreach>
+    </insert>
+
+    <select id="findByTaskId" resultType="cn.csu.crc.review.domain.ReviewFinding">
+        SELECT <include refid="columns"/>
+        FROM review_finding
+        WHERE task_id = #{taskId}
+        ORDER BY file_path, start_line, id
+    </select>
+
+</mapper>

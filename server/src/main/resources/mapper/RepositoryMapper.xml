@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.csu.crc.review.mapper.RepositoryMapper">
+
+    <sql id="columns">
+        id, user_id, name, remote_url, default_branch
+    </sql>
+
+    <insert id="insert" parameterType="cn.csu.crc.review.domain.Repository"
+            useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO repository (user_id, name, remote_url, default_branch)
+        VALUES (#{userId}, #{name}, #{remoteUrl}, #{defaultBranch})
+    </insert>
+
+    <select id="findById" resultType="cn.csu.crc.review.domain.Repository">
+        SELECT <include refid="columns"/>
+        FROM repository
+        WHERE id = #{id}
+    </select>
+
+    <select id="findByUserId" resultType="cn.csu.crc.review.domain.Repository">
+        SELECT <include refid="columns"/>
+        FROM repository
+        WHERE user_id = #{userId}
+        ORDER BY name
+    </select>
+
+    <select id="findByUserIdAndName" resultType="cn.csu.crc.review.domain.Repository">
+        SELECT <include refid="columns"/>
+        FROM repository
+        WHERE user_id = #{userId} AND name = #{name}
+    </select>
+
+</mapper>

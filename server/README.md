@@ -11,7 +11,7 @@ server/src/main/java/cn/csu/crc/
 ├── usage/       # 模块 B：用量统计
 ├── scan/        # 模块 C：扫描任务、进度、报告聚合（尚未创建）
 ├── gateway/     # 模块 C：AgentGateway 接口与实现（Agent 客户端、模型策略，尚未创建）
-├── common/      # 模块 B 初始化，全员可用：统一响应体、错误码、异常、拦截器
+├── common/      # 模块 B 初始化，全员可用：统一响应体、错误码、枚举、异常、拦截器
 └── config/      # 模块 B 初始化：安全、Redis、MyBatis、线程池
 ```
 
@@ -43,24 +43,54 @@ server/src/main/java/cn/csu/crc/
 5000 系统内部错误
 ```
 
-**尚未引入**（按任务顺序在后续补上，避免骨架阶段因缺少外部依赖无法启动）：数据库（B2-2）、Redis（B2-7）、JWT 与认证拦截器（B2-3）。
+## B2-2 数据层完成情况
+
+**表结构**（`resources/db/schema.sql`，MySQL 8.0+，幂等 DDL，与架构说明书 4.6 节一致）：
+
+| 表 | 说明 |
+| --- | --- |
+| `user` | 用户账号（BCrypt 密码哈希，不存明文） |
+| `api_token` | 插件设备令牌（仅存 SHA-256 哈希） |
+| `repository` | 受管仓库 |
+| `review_task` | 评审任务（SELECTION / FILE / SAVE / SCAN 共用） |
+| `review_finding` | 评审意见明细（随任务级联删除） |
+| `review_rule` | 自定义评审规则 |
+| `usage_daily` | 用量按日聚合 |
+
+- **初始化数据**（`resources/db/data.sql`）：演示账号 `admin / admin123`（BCrypt cost=10，正式环境务必修改）+ 3 条默认规则。`INSERT IGNORE` 幂等——重复启动不重复插入，也不覆盖已修改的密码与规则。
+- **启动自动初始化**：由 `spring.sql.init` 执行（`mode: always`、`encoding: UTF-8`）。`encoding` 必须保留：Windows 下不指定会按平台 GBK 读脚本，中文种子数据将写成乱码并击穿唯一键幂等约束。生产环境如需禁用自动初始化，设 `SPRING_SQL_INIT_MODE=never`，改用手工执行：
+  ```bash
+  mysql -uroot -p --default-character-set=utf8mb4 codereview < src/main/resources/db/schema.sql
+  mysql -uroot -p --default-character-set=utf8mb4 codereview < src/main/resources/db/data.sql
+  ```
+- **数据源**：`jdbc:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:3306}/${DB_NAME:codereview}`，带 `createDatabaseIfNotExist=true`（库不存在自动创建），账号密码取 `DB_USER` / `DB_PASSWORD`，变量清单见仓库根目录 `.env.example`。
+- **MyBatis**：XML 位于 `resources/mapper/*.xml`，开启下划线转驼峰；枚举经 `EnumTypeHandler` 按名称存取，取值定义在 `common/enums`（`Severity` / `Category` / `ReviewStatus` / `ReviewTrigger`）。
+- **实体与 Mapper**：`auth`（User / ApiToken）、`review`（Repository / ReviewTask / ReviewFinding）、`rule`（ReviewRule）、`usage`（UsageDaily），各含 `domain/` 实体与 `mapper/` 接口 + XML。
+
+**数据层测试**（H2 MySQL 兼容模式，CI 无需真实 MySQL）
+
+- `AuthMapperTest`：Mapper 集成（插入生成主键、按哈希查令牌、吊销）；
+- `SchemaConsistencyTest`：`schema-h2.sql` 与生产 `schema.sql` 表/列防漂移；
+- `InitDataTest`：种子数据 BCrypt 哈希与 `admin123` 匹配、默认规则恰为 3 条。
 
 ## 启动与自测
 
 ```bash
 cd server
-./mvnw test                  # 单元测试（当前 12 个用例）
-./mvnw spring-boot:run       # 端口 8081，健康检查 http://127.0.0.1:8081/actuator/health
+./mvnw test                  # 单元测试（当前 17 个用例，H2，无需 MySQL）
+./mvnw spring-boot:run       # 端口 8081，需本地 MySQL（或设 SPRING_SQL_INIT_MODE=never）
+                             # 健康检查 http://127.0.0.1:8081/actuator/health
 ./mvnw package               # 产出 target/codereview-server.jar
 ```
 
-运行环境变量见仓库根目录 `.env.example`（`SERVER_PORT`、`DB_*`、`REDIS_*`、`JWT_SECRET` 等）。
+运行环境变量见仓库根目录 `.env.example`（`SERVER_PORT`、`DB_*`、`REDIS_*`、`JWT_SECRET` 等）；测试使用 `test` 档（`src/test/resources/application-test.yml`，H2 内存库）。
 
 ## 关键约定
 
 - 统一响应体 `{code, message, data}`；错误码分段：1xxx 认证、2xxx 参数、3xxx 任务、4xxx 模型服务、5xxx 系统；
 - 控制器统一返回 `ApiResponse`，业务失败抛 `BizException`，不要手工拼错误 JSON；
-- 数据库表结构见架构说明书 4.6 节（7 张表）；
+- 数据库表结构见架构说明书 4.6 节（7 张表）；**任何 SQL 变更必须同时更新 `schema.sql` 与 `schema-h2.sql`**，`SchemaConsistencyTest` 会拦截两套 DDL 漂移；
+- `data.sql` 只允许追加幂等语句（`INSERT IGNORE`），不得包含无条件 `UPDATE` / `DELETE`；
 - Redis 键规范：`cr:cache:review:{hash}`、`cr:task:{id}:status`、`cr:sse:{taskId}`、`cr:ratelimit:{userId}`；
 - 内部调用 Agent 服务携带 `INTERNAL_TOKEN`。
 

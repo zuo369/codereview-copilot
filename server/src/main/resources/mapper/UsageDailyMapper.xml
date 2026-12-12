@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.csu.crc.usage.mapper.UsageDailyMapper">
+
+    <insert id="upsertAdd">
+        INSERT INTO usage_daily (user_id, `date`, requests, tokens, cost)
+        VALUES (#{userId}, #{date}, #{requests}, #{tokens}, #{cost})
+        ON DUPLICATE KEY UPDATE
+            requests = requests + VALUES(requests),
+            tokens   = tokens + VALUES(tokens),
+            cost     = cost + VALUES(cost)
+    </insert>
+
+    <select id="findByUserAndRange" resultType="cn.csu.crc.usage.domain.UsageDaily">
+        SELECT id, user_id, `date`, requests, tokens, cost
+        FROM usage_daily
+        WHERE user_id = #{userId}
+          AND `date` BETWEEN #{from} AND #{to}
+        ORDER BY `date`
+    </select>
+
+</mapper>
