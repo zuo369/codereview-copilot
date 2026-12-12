@@ -93,11 +93,29 @@ server/src/main/java/cn/csu/crc/
 
 **测试**：31 个新增用例——`JwtServiceTest`（往返/篡改/过期）、`AuthServiceTest`（登录、哈希存储、令牌生命周期）、`AuthControllerTest`（契约形状）、`JwtAuthFilterTest`（10xx 错误码与放行）、`AuthFlowIntegrationTest`（登录→JWT→设备令牌→吊销全链路，H2）。
 
+## B2-5 rule 模块完成情况
+
+**接口**（契约见架构说明书 5.2 节「规则与用量」；全部需认证，按当前用户隔离）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/v1/rules` | 当前用户规则列表（按 id 倒序） |
+| POST | `/api/v1/rules` | 新建规则；`severity` 缺省 MINOR，`enabled` 缺省 true |
+| PUT | `/api/v1/rules/{id}` | 选择性更新（仅覆盖非 null 字段，可用于启用/禁用与级别调整） |
+| DELETE | `/api/v1/rules/{id}` | 删除规则 |
+
+- **用户隔离**：所有查询与写入均带 `user_id` 归属；他人规则或不存在一律返回 2004，不暴露资源存在性。
+- **重名校验**：规则名同一用户内唯一（`uk_review_rule_user_name` 唯一键兜底并发），重名返回 2001「规则名称已存在」。
+- **生效策略** `RuleService.resolveEnabledRules(userId, ruleIds)`：仅取启用规则；`ruleIds` 为空表示全部启用规则，否则取交集，供评审任务（B2-4）注入 `ReviewOptions.ruleIds` 与提示词片段。
+- **默认规则集**：`data.sql` 为 admin 预置 3 条规则（空指针、资源释放、敏感信息泄漏），幂等可重复执行。
+
+**测试**：22 个新增用例——`RuleServiceTest`（默认值/重名 2001/归属 2004/选择性更新/生效规则解析）、`RuleControllerTest`（契约形状/校验 2001/未认证 1001）、`RuleFlowIntegrationTest`（登录→创建→重名→更新→列表→删除→越权隔离全链路，H2 + 中文 UTF-8 往返）。
+
 ## 启动与自测
 
 ```bash
 cd server
-./mvnw test                  # 单元测试（当前 48 个用例，H2，无需 MySQL）
+./mvnw test                  # 单元测试（当前 70 个用例，H2，无需 MySQL）
 ./mvnw spring-boot:run       # 端口 8081，需本地 MySQL（或设 SPRING_SQL_INIT_MODE=never）
                              # 健康检查 http://127.0.0.1:8081/actuator/health
 ./mvnw package               # 产出 target/codereview-server.jar
