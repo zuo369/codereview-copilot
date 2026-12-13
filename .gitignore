@@ -56,3 +56,5 @@ desktop.ini
 # ---- 本地临时 ----
 *.log
 tmp/
+# 演示/PPT 截图不入库（本地生成于 docs/screenshots/）
+docs/screenshots/

@@ -5,6 +5,7 @@ import cn.csu.crc.jetbrains.service.ApiException;
 import cn.csu.crc.jetbrains.service.ReviewApiClient;
 import cn.csu.crc.jetbrains.service.TokenService;
 import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.application.ModalityState;
 import com.intellij.openapi.options.Configurable;
 import com.intellij.openapi.ui.ComboBox;
 import com.intellij.ui.components.JBLabel;
@@ -163,7 +164,7 @@ public final class TokenSettingsConfigurable implements Configurable {
                     testResultLabel.setText(finalResult);
                     testButton.setEnabled(true);
                 }
-            });
+            }, ModalityState.any());
         });
     }
 }
